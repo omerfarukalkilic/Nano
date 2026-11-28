@@ -111,4 +111,6 @@ final class QuickCaptureHotkey {
 extension Notification.Name {
     /// An island control (like an inline reply field) needs key-window focus.
     static let nanoIslandWantsKeyboard = Notification.Name("Nano.island.wantsKeyboard")
+    /// Nano is handing the user to another app, which must get the typing.
+    static let nanoIslandReleasesKeyboard = Notification.Name("Nano.island.releasesKeyboard")
 }
