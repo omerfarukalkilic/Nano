@@ -1234,6 +1234,27 @@ final class IslandPanelController {
             }
             notificationObservers.append(observer)
         }
+        let release = NotificationCenter.default.addObserver(
+            forName: .nanoIslandReleasesKeyboard,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.releaseKeyboard() }
+        }
+        notificationObservers.append(release)
+    }
+
+    /// A click on a card makes this non-activating panel key without making
+    /// Nano active. Opening a session in the app that was already in front
+    /// then changes nothing, and typing stays with the island until the user
+    /// clicks the terminal. Ordering the panel out and back drops the key
+    /// status, so the keyboard returns to the front app.
+    private func releaseKeyboard() {
+        guard panel.isKeyWindow else { return }
+        panel.makeFirstResponder(nil)
+        let visible = panel.isVisible
+        panel.orderOut(nil)
+        if visible { panel.orderFrontRegardless() }
     }
 
     private func installOutsideClickMonitor() {

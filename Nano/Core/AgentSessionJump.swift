@@ -562,6 +562,8 @@ enum AgentSessionJump {
         _ reported: AgentSession,
         completion reportResult: @escaping @MainActor (OpenResult) -> Void = { _ in }
     ) {
+        // Before anything activates: the island may hold the keyboard.
+        NotificationCenter.default.post(name: .nanoIslandReleasesKeyboard, object: nil)
         // An agent started before Nano's hooks never reports its app or tab;
         // its process still carries them.
         let session = AgentProcessProbe.enriched(reported)
