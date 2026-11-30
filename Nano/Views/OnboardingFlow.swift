@@ -271,7 +271,8 @@ final class OnboardingFlow: ObservableObject {
     }
 
     private static func initialPicks(settings: NanoSettings, isReplay: Bool) -> Set<OnboardingFeature> {
-        guard isReplay else { return [] }
+        // Agents are what this Nano is for, so a first run starts with them on.
+        guard isReplay else { return [.agents] }
         var picks = Set(OnboardingFeature.offered.filter { $0.module.map(settings.isEnabled) ?? false })
         if OnboardingFeature.hudSources.contains(where: settings.isNotificationEnabled) {
             picks.insert(.notifications)
