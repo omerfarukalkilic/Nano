@@ -27,6 +27,9 @@ final class AgentHookBridge: ObservableObject {
     struct Option: Identifiable, Equatable, Sendable {
         let id: Int
         let label: String
+        /// Spelled out on hover: what a short label like "Don't ask again"
+        /// actually allows.
+        var detail: String? = nil
     }
 
     struct PendingRequest: Identifiable, Equatable, Sendable {
@@ -35,7 +38,7 @@ final class AgentHookBridge: ObservableObject {
         let kind: RequestKind
         let title: String
         let detail: String?
-        let options: [Option]
+        var options: [Option]
         let sessionID: String?
         let receivedAt: Date
         /// True only when this card owns a blocked hook continuation that Nano
@@ -276,6 +279,9 @@ final class AgentHookBridge: ObservableObject {
     private var waiters: [String: CheckedContinuation<Int?, Never>] = [:]
     /// Text sent with `reply(to:text:)`, read once the request's waiter resumes.
     private var writtenReplies: [String: String] = [:]
+    /// Claude's own "don't ask again" rules for a permission card, handed
+    /// back unchanged when the user picks that option.
+    private var permissionSuggestions: [String: [[String: Any]]] = [:]
     private var waiterExpiryTasks: [String: Task<Void, Never>] = [:]
     /// Requests whose hook died unanswered, so `decision(for:)` can tell a
     /// retraction from a dismissal.
@@ -610,6 +616,17 @@ final class AgentHookBridge: ObservableObject {
                 )
             )
 
+            // Claude offers the same "don't ask again" scope its terminal
+            // prompt has. A destructive command never gets it.
+            let suggestions = AgentPermissionScope.usable(event["permission_suggestions"])
+            if answerable, adapter?.decisionEncoding == .hookSpecificOutput,
+               !suggestions.isEmpty, tool != "ExitPlanMode",
+               !AgentCommandRisk.isDestructive(input["command"] as? String ?? ""),
+               let scope = AgentPermissionScope.describe(suggestions) {
+                request.options.append(Option(id: Self.alwaysChoice, label: scope.label, detail: scope.detail))
+                permissionSuggestions[request.id] = suggestions
+            }
+
             // Claude hands a denied plan's message to the model, so it can
             // keep planning with what the user wants changed.
             if case .plan = request.preview, answerable,
@@ -627,13 +644,23 @@ final class AgentHookBridge: ObservableObject {
                 return nil
             }
 
-            guard let choice = await decision(for: request, hookPIDs: hookPIDs) else { return nil }
+            let choice = await decision(for: request, hookPIDs: hookPIDs)
+            let suggested = permissionSuggestions.removeValue(forKey: request.id)
+            guard let choice else { return nil }
             let note = writtenReplies.removeValue(forKey: request.id)
+            let allowed = choice == 1 || choice == Self.alwaysChoice
+            AgentDecisionLog.record(
+                provider: source, tool: tool,
+                target: request.detail ?? "",
+                decision: allowed ? "allow" : "deny",
+                scope: choice == Self.alwaysChoice ? AgentPermissionScope.describe(suggested ?? [])?.detail : nil
+            )
             guard let response = adapter?.permissionResponse(
-                allowed: choice == 1,
-                message: choice == 1 ? nil : note,
+                allowed: allowed,
+                message: allowed ? nil : note,
                 // Claude's plan approval needs the plan handed back with it.
-                updatedInput: tool == "ExitPlanMode" ? input : nil
+                updatedInput: tool == "ExitPlanMode" ? input : nil,
+                updatedPermissions: choice == Self.alwaysChoice ? suggested : nil
             ) else {
                 return nil
             }
@@ -1353,7 +1380,7 @@ final class AgentHookBridge: ObservableObject {
         let retracted = retractedByAgent.remove(request.id) != nil
         let outcome: Outcome?
         switch (request.kind, choice) {
-        case (.permission, 1): outcome = .allowed
+        case (.permission, 1), (.permission, Self.alwaysChoice): outcome = .allowed
         case (.permission, 0): outcome = .denied
         case (.permission, nil) where retracted: outcome = .answeredElsewhere
         default: outcome = nil
@@ -1407,6 +1434,8 @@ final class AgentHookBridge: ObservableObject {
 
     /// The choice a written answer resumes a question with; no option has it.
     nonisolated static let writtenChoice = -1
+    /// A permission card's "don't ask again": allow, and keep Claude's rule.
+    nonisolated static let alwaysChoice = 2
 
     // MARK: - Waits only the agent's window can answer
 
@@ -2956,4 +2985,153 @@ private final class HookSocketServer: @unchecked Sendable {
 /// Carries the async result back to the blocked socket thread.
 private final class ResponseBox: @unchecked Sendable {
     var value: Data?
+}
+
+
+/// Claude's `permission_suggestions`: the rules its own prompt offers with
+/// "Yes, and don't ask again". Only the kinds that widen access a little are
+/// passed on; a suggestion to switch permission modes wholesale is not.
+enum AgentPermissionScope {
+    static func usable(_ raw: Any?) -> [[String: Any]] {
+        guard let list = raw as? [[String: Any]] else { return [] }
+        return list.filter { suggestion in
+            switch suggestion["type"] as? String {
+            case "addRules":
+                return suggestion["behavior"] as? String == "allow"
+                    && !((suggestion["rules"] as? [[String: Any]]) ?? []).isEmpty
+            case "setMode":
+                return suggestion["mode"] as? String == "acceptEdits"
+            case "addDirectories":
+                return !((suggestion["directories"] as? [String]) ?? []).isEmpty
+            default:
+                return false
+            }
+        }
+    }
+
+    /// A short button label and the exact scope for its tooltip and the log.
+    static func describe(_ suggestions: [[String: Any]]) -> (label: String, detail: String)? {
+        guard let first = suggestions.first else { return nil }
+        let details = suggestions.compactMap(detail)
+        guard !details.isEmpty else { return nil }
+        let label: String = switch first["type"] as? String {
+        case "setMode": String(localized: "Allow all edits")
+        case "addDirectories": String(localized: "Allow folder")
+        default: String(localized: "Don't ask again")
+        }
+        return (label, details.joined(separator: "; "))
+    }
+
+    private static func detail(_ suggestion: [String: Any]) -> String? {
+        let place = placement(suggestion["destination"] as? String)
+        switch suggestion["type"] as? String {
+        case "addRules":
+            let rules = ((suggestion["rules"] as? [[String: Any]]) ?? []).compactMap { rule -> String? in
+                guard let tool = rule["toolName"] as? String else { return nil }
+                guard let content = rule["ruleContent"] as? String, !content.isEmpty else { return tool }
+                return "\(tool)(\(content))"
+            }
+            guard !rules.isEmpty else { return nil }
+            return String(localized: "Always allow \(rules.joined(separator: ", ")) \(place)")
+        case "setMode":
+            return String(localized: "Accept every edit \(place)")
+        case "addDirectories":
+            let folders = (suggestion["directories"] as? [String]) ?? []
+            return String(localized: "Allow work in \(folders.joined(separator: ", ")) \(place)")
+        default:
+            return nil
+        }
+    }
+
+    private static func placement(_ destination: String?) -> String {
+        switch destination {
+        case "session": String(localized: "for this session")
+        case "userSettings": String(localized: "in every project")
+        default: String(localized: "in this project")
+        }
+    }
+}
+
+/// Commands that destroy work or reach past the project: these take a held
+/// press to allow, and are never offered "don't ask again".
+enum AgentCommandRisk {
+    static func isDestructive(_ command: String) -> Bool {
+        let segments = command
+            .replacingOccurrences(of: "&&", with: "\n")
+            .replacingOccurrences(of: "||", with: "\n")
+            .split(whereSeparator: { ";|\n".contains($0) })
+        return segments.contains { segment in
+            var words = segment.split(whereSeparator: \.isWhitespace).map(String.init)
+            while let first = words.first, first.contains("=") || first == "env" || first == "command" { words.removeFirst() }
+            guard let program = words.first.map({ URL(fileURLWithPath: $0).lastPathComponent }) else { return false }
+            let args = Array(words.dropFirst())
+            let flags = args.filter { $0.hasPrefix("-") }
+            func shortFlag(_ letter: Character) -> Bool {
+                flags.contains { !$0.hasPrefix("--") && $0.dropFirst().contains(letter) }
+            }
+            switch program {
+            case "sudo", "doas", "dd", "shred", "diskutil": return true
+            case "rm":
+                let recursive = shortFlag("r") || shortFlag("R") || flags.contains("--recursive")
+                let force = shortFlag("f") || flags.contains("--force")
+                return recursive && force
+            case "chmod", "chown", "chgrp":
+                return shortFlag("R") || flags.contains("--recursive")
+            case "truncate": return true
+            case "find": return args.contains("-delete") || args.contains("-exec") && args.contains("rm")
+            case "git":
+                guard let sub = args.first(where: { !$0.hasPrefix("-") }) else { return false }
+                switch sub {
+                case "push": return flags.contains { $0 == "-f" || $0 == "--force" || $0.hasPrefix("--force-with-lease") || $0 == "--mirror" || $0 == "--delete" } || args.contains { $0.hasPrefix(":") || $0.hasPrefix("+") }
+                case "reset": return flags.contains("--hard")
+                case "clean": return shortFlag("f") || flags.contains("--force")
+                case "branch": return shortFlag("D")
+                case "checkout", "restore": return args.contains(".") || args.contains("--")
+                default: return false
+                }
+            default:
+                if program.hasPrefix("mkfs") { return true }
+            }
+            let upper = segment.uppercased()
+            return upper.contains("DROP TABLE") || upper.contains("DROP DATABASE")
+                || upper.contains("DROP SCHEMA") || upper.contains("TRUNCATE TABLE")
+        }
+    }
+}
+
+/// Every answer Nano gives a permission card, one JSON line each, kept on
+/// this Mac only. Off with `agents.decisionLog` set to false.
+enum AgentDecisionLog {
+    static let defaultsKey = "agents.decisionLog"
+
+    static var file: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Nano/decisions.jsonl")
+    }
+
+    static func record(provider: String, tool: String, target: String, decision: String, scope: String?,
+                       at date: Date = Date(), to url: URL = file, defaults: UserDefaults = .standard) {
+        guard defaults.object(forKey: defaultsKey) as? Bool ?? true else { return }
+        // The test host shares this Mac's Application Support; its answers
+        // are not the user's.
+        if url == file, NSClassFromString("XCTestCase") != nil { return }
+        var entry: [String: Any] = [
+            "at": ISO8601DateFormatter().string(from: date),
+            "agent": provider,
+            "tool": tool,
+            "target": String(target.prefix(200)),
+            "decision": decision,
+        ]
+        if let scope { entry["scope"] = scope }
+        guard var line = try? JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys]) else { return }
+        line.append(0x0A)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: line)
+        } else {
+            try? line.write(to: url)
+        }
+    }
 }

@@ -54,13 +54,17 @@ struct AgentProviderAdapter: Equatable, Sendable {
     func permissionResponse(
         allowed: Bool,
         message: String? = nil,
-        updatedInput: [String: Any]? = nil
+        updatedInput: [String: Any]? = nil,
+        updatedPermissions: [[String: Any]]? = nil
     ) -> [String: Any]? {
         switch decisionEncoding {
         case .hookSpecificOutput:
             var decision: [String: Any] = ["behavior": allowed ? "allow" : "deny"]
             if let message, !message.isEmpty, !allowed { decision["message"] = message }
             if allowed, let updatedInput { decision["updatedInput"] = updatedInput }
+            if allowed, let updatedPermissions, !updatedPermissions.isEmpty {
+                decision["updatedPermissions"] = updatedPermissions
+            }
             return [
                 "hookSpecificOutput": [
                     "hookEventName": "PermissionRequest",

@@ -1112,3 +1112,129 @@ final class AgentStopReasonTests: XCTestCase {
         XCTAssertTrue(attention.isFailure)
     }
 }
+
+final class AgentAlwaysAllowTests: XCTestCase {
+    private let bashSuggestion: [String: Any] = [
+        "type": "addRules", "behavior": "allow", "destination": "localSettings",
+        "rules": [["toolName": "Bash", "ruleContent": "npm --version"]],
+    ]
+    private let editSuggestion: [String: Any] = ["type": "setMode", "mode": "acceptEdits", "destination": "session"]
+
+    private func payload(_ event: [String: Any]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["source": "claude", "event": event])
+    }
+
+    @MainActor
+    private func waitForPending(_ bridge: AgentHookBridge) async throws -> AgentHookBridge.PendingRequest {
+        for _ in 0..<200 {
+            if let request = bridge.pending.first { return request }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        throw XCTSkip("no card")
+    }
+
+    @MainActor
+    private func decision(_ reply: Data?) throws -> [String: Any] {
+        let answered = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(reply)) as? [String: Any])
+        return try XCTUnwrap((answered["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any])
+    }
+
+    func testClaudesOwnSuggestionsAreDescribed() throws {
+        let bash = try XCTUnwrap(AgentPermissionScope.describe([bashSuggestion]))
+        XCTAssertEqual(bash.label, "Don't ask again")
+        XCTAssertEqual(bash.detail, "Always allow Bash(npm --version) in this project")
+        let edits = try XCTUnwrap(AgentPermissionScope.describe([editSuggestion]))
+        XCTAssertEqual(edits.label, "Allow all edits")
+        XCTAssertEqual(edits.detail, "Accept every edit for this session")
+    }
+
+    func testOnlyNarrowSuggestionsAreUsable() {
+        let bypass: [String: Any] = ["type": "setMode", "mode": "bypassPermissions", "destination": "session"]
+        let deny: [String: Any] = ["type": "addRules", "behavior": "deny", "destination": "session",
+                                   "rules": [["toolName": "Bash"]]]
+        XCTAssertEqual(AgentPermissionScope.usable([bypass, deny, bashSuggestion]).count, 1)
+        XCTAssertTrue(AgentPermissionScope.usable("nonsense").isEmpty)
+    }
+
+    @MainActor
+    func testDontAskAgainHandsClaudesRuleBack() async throws {
+        let bridge = AgentHookBridge()
+        let data = try payload([
+            "hook_event_name": "PermissionRequest", "session_id": "always-1",
+            "tool_name": "Bash", "tool_input": ["command": "npm --version"],
+            "permission_suggestions": [bashSuggestion],
+        ])
+        let reply = Task { await bridge.handle(data) }
+        let request = try await waitForPending(bridge)
+        XCTAssertEqual(request.options.map(\.id), [0, 1, AgentHookBridge.alwaysChoice])
+        bridge.respond(to: request.id, choice: AgentHookBridge.alwaysChoice)
+
+        let decision = try decision(await reply.value)
+        XCTAssertEqual(decision["behavior"] as? String, "allow")
+        let rules = try XCTUnwrap(decision["updatedPermissions"] as? [[String: Any]])
+        XCTAssertEqual(rules.first?["destination"] as? String, "localSettings")
+    }
+
+    @MainActor
+    func testAllowOnceKeepsNoRule() async throws {
+        let bridge = AgentHookBridge()
+        let data = try payload([
+            "hook_event_name": "PermissionRequest", "session_id": "always-2",
+            "tool_name": "Bash", "tool_input": ["command": "npm --version"],
+            "permission_suggestions": [bashSuggestion],
+        ])
+        let reply = Task { await bridge.handle(data) }
+        let request = try await waitForPending(bridge)
+        bridge.respond(to: request.id, choice: 1)
+        let answer = await reply.value
+        XCTAssertNil(try decision(answer)["updatedPermissions"])
+    }
+
+    @MainActor
+    func testDestructiveCommandIsNeverOfferedDontAskAgain() async throws {
+        let bridge = AgentHookBridge()
+        let data = try payload([
+            "hook_event_name": "PermissionRequest", "session_id": "always-3",
+            "tool_name": "Bash", "tool_input": ["command": "rm -rf build"],
+            "permission_suggestions": [bashSuggestion],
+        ])
+        let reply = Task { await bridge.handle(data) }
+        let request = try await waitForPending(bridge)
+        XCTAssertEqual(request.options.map(\.id), [0, 1])
+        XCTAssertTrue(IslandAgentAttention(request).needsHeldAllow)
+        bridge.respond(to: request.id, choice: 0)
+        _ = await reply.value
+    }
+
+    func testDestructiveCommands() {
+        for command in ["rm -rf build", "rm -r -f x", "sudo ls", "git push --force", "git push origin +main",
+                        "git reset --hard HEAD~1", "git clean -fdx", "cd x && rm -fr y", "chmod -R 777 .",
+                        "psql -c 'DROP TABLE users'", "dd if=a.img of=b.img", "find . -delete",
+                        "git branch -D old", "FOO=1 sudo make install"] {
+            XCTAssertTrue(AgentCommandRisk.isDestructive(command), command)
+        }
+        for command in ["rm file.txt", "rm -r empty", "ls -la", "git push", "git push -u origin feat",
+                        "git reset HEAD file", "npm test", "chmod +x run.sh", "grep -r sudo ."] {
+            XCTAssertFalse(AgentCommandRisk.isDestructive(command), command)
+        }
+    }
+
+    func testDecisionLogWritesOneLineEachAndCanBeTurnedOff() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("decisions-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "decision-log-\(UUID().uuidString)"))
+        AgentDecisionLog.record(provider: "claude", tool: "Bash", target: String(repeating: "x", count: 500),
+                                decision: "allow", scope: nil, to: url, defaults: defaults)
+        AgentDecisionLog.record(provider: "claude", tool: "Edit", target: "a.swift",
+                                decision: "deny", scope: nil, to: url, defaults: defaults)
+        let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
+        XCTAssertEqual(lines.count, 2)
+        let first = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(lines[0].utf8)) as? [String: Any])
+        XCTAssertEqual((first["target"] as? String)?.count, 200)
+
+        defaults.set(false, forKey: AgentDecisionLog.defaultsKey)
+        AgentDecisionLog.record(provider: "claude", tool: "Bash", target: "ls",
+                                decision: "allow", scope: nil, to: url, defaults: defaults)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8).split(separator: "\n").count, 2)
+    }
+}
