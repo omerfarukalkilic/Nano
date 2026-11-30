@@ -3081,18 +3081,20 @@ enum AgentPermissionScope {
     }
 
     /// Program → subcommands a `prefix:*` rule may cover. "" is the program
-    /// on its own.
+    /// on its own. Only build and test runners (they run the project's own
+    /// code, which the agent can already edit) and tools with no option
+    /// that runs a program or writes a file. `rg --pre`, `git log
+    /// --ext-diff`, `git fetch --upload-pack` and the like rule those out;
+    /// they still get an exact-command rule.
     private static let wildcardAllowed: [String: Set<String>] = [
-        "npm": ["test", "run", "ci", "ls", "outdated", "view"],
-        "pnpm": ["test", "run", "ls", "outdated"],
-        "yarn": ["test", "run"],
+        "npm": ["test"],
+        "pnpm": ["test"],
+        "yarn": ["test"],
         "swift": ["build", "test"],
-        "xcodebuild": [""],
-        "cargo": ["build", "test", "check", "clippy", "fmt"],
+        "cargo": ["build", "test", "check"],
         "go": ["build", "test", "vet"],
-        "git": ["status", "log", "diff", "show", "blame", "fetch"],
-        "ls": [""], "cat": [""], "head": [""], "tail": [""], "wc": [""], "grep": [""], "rg": [""],
-        "pwd": [""], "which": [""], "echo": [""],
+        "git": ["status"],
+        "ls": [""], "pwd": [""], "wc": [""],
     ]
 
     /// A file pattern or a fetch domain that names something, not everything.
