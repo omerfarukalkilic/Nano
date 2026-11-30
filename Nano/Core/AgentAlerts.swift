@@ -7,6 +7,7 @@ enum AgentAlertEvent: String, CaseIterable, Codable, Identifiable, Sendable {
     case approval
     case question
     case completion
+    case failure
     case usage
 
     var id: String { rawValue }
@@ -16,6 +17,7 @@ enum AgentAlertEvent: String, CaseIterable, Codable, Identifiable, Sendable {
         case .approval: String(localized: "Needs approval")
         case .question: String(localized: "Asks a question")
         case .completion: String(localized: "Finished")
+        case .failure: String(localized: "Stopped on an error")
         case .usage: String(localized: "Usage alert")
         }
     }
@@ -25,8 +27,14 @@ enum AgentAlertEvent: String, CaseIterable, Codable, Identifiable, Sendable {
         case .approval: .system("Glass")
         case .question: .system("Ping")
         case .completion: .system("Pop")
+        case .failure: .system("Basso")
         case .usage: .system("Hero")
         }
+    }
+
+    /// A turn that died on an error sounds different from one that finished.
+    init(_ attention: IslandAgentAttention) {
+        self = attention.kind == .completion && attention.stopError != nil ? .failure : Self(kind: attention.kind)
     }
 
     /// An agent's "waiting on you" notice wants the user like a question does.
@@ -434,7 +442,7 @@ final class AgentAlertCenter {
         prune()
         guard announced[attention.requestID] == nil else { return }
         announced[attention.requestID] = now()
-        play(AgentAlertEvent(kind: attention.kind))
+        play(AgentAlertEvent(attention))
         scheduleReminder(for: attention, attempt: 1)
     }
 
@@ -482,7 +490,7 @@ final class AgentAlertCenter {
         // once the meeting or the night is over.
         if !isQuiet() {
             represent(attention)
-            play(AgentAlertEvent(kind: attention.kind))
+            play(AgentAlertEvent(attention))
         }
         scheduleReminder(for: attention, attempt: attempt + 1)
     }

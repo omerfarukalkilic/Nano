@@ -50,6 +50,9 @@ final class AgentHookBridge: ObservableObject {
         /// The card can send written text instead of one of its options: an
         /// answer of the user's own to a question, or what to change in a plan.
         var takesWrittenReply = false
+        /// For a completion card: the turn ended on this error instead of
+        /// finishing (`StopFailure`'s `error`).
+        var stopError: String?
         /// Set once the card has been answered. The card stays up briefly
         /// to say so; a card that vanishes on the tap looks like it did
         /// nothing, and the host's own prompt may still be on screen.
@@ -211,6 +214,9 @@ final class AgentHookBridge: ObservableObject {
         var turnStartedAt: Date? = nil
         /// When a turn-end hook last arrived. Cleared as soon as work resumes.
         var finishedAt: Date? = nil
+        /// Why the last turn ended early (`StopFailure`'s `error`, e.g.
+        /// `rate_limit`). Nil for a turn that finished normally.
+        var stopError: String? = nil
         /// The session that delegated this one, when it is a subagent run as
         /// a session of its own. Its row folds into the parent's.
         var parentSessionID: String? = nil
@@ -922,6 +928,7 @@ final class AgentHookBridge: ObservableObject {
             let wasWorking = state.isWorking
             state.isWorking = false
             state.finishedAt = now
+            state.stopError = name == "StopFailure" ? Self.stopError(from: event) : nil
             finishedTurn = wasWorking
         case "AfterAgentResponse":
             // Cursor emits one of these per assistant message, including the
@@ -956,7 +963,10 @@ final class AgentHookBridge: ObservableObject {
             break
         }
 
-        if state.isWorking { state.finishedAt = nil }
+        if state.isWorking {
+            state.finishedAt = nil
+            state.stopError = nil
+        }
         sessionStates[sessionID] = state
 
         // A machine left running for days would otherwise accumulate these.
@@ -965,6 +975,14 @@ final class AgentHookBridge: ObservableObject {
             sessionStates = sessionStates.filter { $0.value.lastEventAt > cutoff }
         }
         return finishedTurn
+    }
+
+    /// `StopFailure` names its cause in `error`; older builds used
+    /// `error_type`. Anything unnamed still counts as a failure.
+    nonisolated static func stopError(from event: [String: Any]) -> String {
+        let raw = (event["error"] as? String) ?? (event["error_type"] as? String) ?? ""
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "unknown" : trimmed
     }
 
     // MARK: - Subagent sessions

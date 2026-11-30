@@ -217,6 +217,8 @@ struct IslandAgentAttention: Equatable, Sendable {
     /// The card has a field for written text: a question's own answer, or
     /// what to change in a plan.
     let takesWrittenReply: Bool
+    /// The turn ended on this error (`rate_limit`, `server_error`, ...).
+    let stopError: String?
 
     init(_ request: AgentHookBridge.PendingRequest) {
         requestID = request.id
@@ -230,6 +232,7 @@ struct IslandAgentAttention: Equatable, Sendable {
         respondsThroughBridge = request.respondsThroughBridge
         preview = request.preview
         takesWrittenReply = request.takesWrittenReply
+        stopError = request.stopError
     }
 
     /// The written-answer field under a question's choices, or above a plan's
@@ -280,6 +283,7 @@ struct IslandAgentAttention: Equatable, Sendable {
     }
 
     var isFailure: Bool {
+        if stopError != nil { return true }
         let value = title.lowercased()
         return value.contains("failed") || value.hasPrefix("error:") || value == "error"
     }
@@ -1402,5 +1406,47 @@ struct AirPodsBatteryLevels: Equatable, Sendable {
             return nil
         }
         return visit(object)
+    }
+}
+
+/// What a `StopFailure` error means to someone glancing at the island: the
+/// agent did not finish, and here is why and what to do.
+enum AgentStopReason {
+    static func headline(provider: String) -> String {
+        String(localized: "\(provider) stopped")
+    }
+
+    static func detail(error: String, limitResetsAt: Date?, now: Date = Date()) -> String {
+        switch error {
+        case "rate_limit":
+            guard let limitResetsAt, limitResetsAt > now else {
+                return String(localized: "Usage limit reached.")
+            }
+            let sameDay = Calendar.current.isDate(limitResetsAt, inSameDayAs: now)
+            let time = limitResetsAt.formatted(sameDay
+                ? .dateTime.hour().minute()
+                : .dateTime.weekday(.abbreviated).hour().minute())
+            return String(localized: "Usage limit reached. Resets at \(time).")
+        case "authentication_failed", "oauth_org_not_allowed", "verification_required":
+            return String(localized: "Sign-in failed. Run /login in the session.")
+        case "billing_error", "account_on_hold":
+            return String(localized: "Account or billing problem. Check your account.")
+        case "server_error", "overloaded":
+            return String(localized: "The service is overloaded or down. Try again in a moment.")
+        case "max_output_tokens":
+            return String(localized: "The reply hit the output limit.")
+        default:
+            return String(localized: "The request failed (\(error)).")
+        }
+    }
+
+    /// When every used-up window is open again: a five-hour window can reset
+    /// while the weekly one still blocks. Nil when no window reads as used up.
+    static func limitReset(in windows: [NanoUsageWindow], now: Date = Date()) -> Date? {
+        windows
+            .filter { $0.usedPercent >= 99.5 }
+            .compactMap { $0.resetsAt ?? $0.resetAfterSeconds.map { now.addingTimeInterval(TimeInterval($0)) } }
+            .filter { $0 > now }
+            .max()
     }
 }
