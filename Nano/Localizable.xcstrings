@@ -2814,6 +2814,16 @@
         }
       }
     },
+    "Agents are off": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent'lar kapalı"
+          }
+        }
+      }
+    },
     "Agents, cues, and dictation stay on this Mac": {
       "localizations": {
         "tr": {
@@ -10596,6 +10606,16 @@
         }
       }
     },
+    "Nano won't show Claude Code, Codex or Cursor requests": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nano, Claude Code, Codex ve Cursor isteklerini göstermiyor"
+          }
+        }
+      }
+    },
     "Nano works with Claude Code, Codex, Cursor, Gemini and others. Install one and it shows up here.": {
       "localizations": {
         "tr": {
@@ -18192,6 +18212,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Klasörü değiştirmeden önce Claude kullanımını kapat."
+          }
+        }
+      }
+    },
+    "Turn On": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aç"
           }
         }
       }

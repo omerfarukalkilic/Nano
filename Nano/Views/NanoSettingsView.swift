@@ -740,6 +740,18 @@ private struct GeneralSettingsPane: View {
 
             UpdateAvailableBanner(checker: viewModel.updateChecker)
 
+            if !settings.isEnabled(.agents) {
+                SettingsBanner(
+                    title: "Agents are off",
+                    detail: "Nano won't show Claude Code, Codex or Cursor requests",
+                    action: "Turn On"
+                ) {
+                    withAnimation(SettingsMotion.accordion(reduceMotion)) {
+                        settings.setEnabled(true, for: .agents)
+                    }
+                }
+            }
+
             NanoSetupChecklistCard(settings: settings, viewModel: viewModel, open: open)
 
             SettingsSection("Language") {

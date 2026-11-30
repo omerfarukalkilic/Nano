@@ -162,11 +162,11 @@ final class OnboardingPickTests: XCTestCase {
         NanoSettings(defaults: UserDefaults(suiteName: "nano-pick-\(UUID().uuidString)")!)
     }
 
-    func testFirstRunStartsWithNothingPicked() {
+    func testFirstRunStartsWithAgentsPicked() {
         let settings = freshSettings()
         settings.prepareForFirstRunOnboardingOnce()
         let flow = makeFlow(settings)
-        XCTAssertTrue(flow.picks.isEmpty)
+        XCTAssertEqual(flow.picks, [.agents])
         flow.tearDown()
     }
 
@@ -203,7 +203,7 @@ final class OnboardingPickTests: XCTestCase {
         let settings = freshSettings()
         let flow = makeFlow(settings)
         flow.openWindow()
-        for feature in OnboardingFeature.offered { flow.toggle(feature) }
+        for feature in OnboardingFeature.offered where !flow.isPicked(feature) { flow.toggle(feature) }
         XCTAssertEqual(flow.rooms, [.notifications, .agents, .voice, .sketch, .cue, .mixer, .dashboard])
         flow.tearDown()
     }
@@ -216,6 +216,7 @@ final class OnboardingPickTests: XCTestCase {
         XCTAssertEqual(flow.step, .welcome)
         flow.next()
         XCTAssertEqual(flow.step, .pick)
+        flow.toggle(.agents)
         flow.toggle(.cue)
         flow.startRooms()
         XCTAssertEqual(flow.currentRoom, .cue)
