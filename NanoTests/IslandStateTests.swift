@@ -1646,6 +1646,28 @@ final class IslandStateTests: XCTestCase {
         guard case .failed = await check(500, "{}") else { return XCTFail("500 is a failure") }
     }
 
+    /// The fork ships zipped apps with four-part versions, and checks its
+    /// own releases: an update from the original would drop its features.
+    func testForkReleasesAreTheUpdateFeed() throws {
+        XCTAssertEqual(NanoLinks.updateFeed.absoluteString,
+                       "https://api.github.com/repos/omerfarukalkilic/Nano/releases/latest")
+        XCTAssertTrue(NanoUpdateChecker.isVersion("0.2.7.1", newerThan: "0.2.7"))
+        XCTAssertTrue(NanoUpdateChecker.isVersion("0.2.7.2", newerThan: "0.2.7.1"))
+        XCTAssertTrue(NanoUpdateChecker.isVersion("0.2.8", newerThan: "0.2.7.1"))
+        XCTAssertFalse(NanoUpdateChecker.isVersion("0.2.7", newerThan: "0.2.7.1"))
+
+        func feed(_ assets: String) throws -> NanoUpdateChecker.Feed {
+            try JSONDecoder().decode(NanoUpdateChecker.Feed.self, from: Data("""
+            {"tag_name": "v0.2.7.1", "html_url": "https://github.com/omerfarukalkilic/Nano/releases/tag/v0.2.7.1",
+             "body": null, "assets": [\(assets)]}
+            """.utf8))
+        }
+        let zip = #"{"name": "Nano-0.2.7.1.zip", "browser_download_url": "https://github.com/omerfarukalkilic/Nano/releases/download/v0.2.7.1/Nano-0.2.7.1.zip"}"#
+        let dmg = #"{"name": "Nano-0.2.7.1.dmg", "browser_download_url": "https://github.com/omerfarukalkilic/Nano/releases/download/v0.2.7.1/Nano-0.2.7.1.dmg"}"#
+        XCTAssertEqual(try feed(zip).dmg?.lastPathComponent, "Nano-0.2.7.1.zip")
+        XCTAssertEqual(try feed(zip + ", " + dmg).dmg?.lastPathComponent, "Nano-0.2.7.1.dmg")
+    }
+
     @MainActor
     func testUpdateCardShowsOncePerReleaseEvenWithNotificationsOff() {
         let suiteName = "NanoTests.updateCard.\(UUID().uuidString)"

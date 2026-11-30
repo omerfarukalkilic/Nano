@@ -27,11 +27,17 @@ enum NanoAppInfo {
 }
 
 enum NanoLinks {
-    static let repository = "valenxi0/Nano"
+    /// This fork: its releases are the updates, and its issues the bug
+    /// reports. An update from the original would replace the fork's
+    /// features with the original's.
+    static let repository = "omerfarukalkilic/Nano"
+    /// Where Nano comes from: stars go to the original.
+    static let upstreamRepository = "valenxi0/Nano"
 
-    /// One-time tips. Optional; nothing in Nano is unlocked by them.
+    /// One-time tips to Nano's original author. Optional; nothing in Nano is
+    /// unlocked by them.
     static let tip = URL(string: "https://ko-fi.com/valenxi")!
-    static let sourceCode = URL(string: "https://github.com/valenxi0/Nano")!
+    static let sourceCode = URL(string: "https://github.com/\(upstreamRepository)")!
     static let otherProjects = URL(string: "https://github.com/valenxi0?tab=repositories")!
 
     /// What the update checker reads: the newest published release, skipping
@@ -296,8 +302,10 @@ final class NanoUpdateChecker: ObservableObject {
             case assets
         }
 
+        /// A disk image, else a zipped app: the fork ships zips.
         var dmg: URL? {
             assets.first { $0.name.lowercased().hasSuffix(".dmg") }?.browserDownloadURL
+                ?? assets.first { $0.name.lowercased().hasSuffix(".zip") }?.browserDownloadURL
         }
     }
 
