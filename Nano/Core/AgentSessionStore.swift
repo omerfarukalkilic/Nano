@@ -778,6 +778,9 @@ struct AgentSession: Identifiable, Equatable, Sendable {
             // the honest age for those.
             let finished = finishedAt.map { $0 > .distantPast.addingTimeInterval(1) ? $0 : lastActivityAt } ?? lastActivityAt
             let age = Self.age(since: finished, now: now)
+            if stopError != nil {
+                return age == "now" ? String(localized: "Stopped just now") : String(localized: "Stopped \(age) ago")
+            }
             return age == "now" ? String(localized: "Done just now") : String(localized: "Done \(age) ago")
         case .idle: return String(localized: "Idle")
         }
@@ -858,6 +861,8 @@ struct AgentSession: Identifiable, Equatable, Sendable {
     /// A provider-authored completion marker. File modification time alone
     /// cannot distinguish a finished turn from a live one that is quiet.
     var finishedAt: Date?
+    /// The last turn ended on this error (`StopFailure`), not by finishing.
+    var stopError: String?
     var contextWindow: Int?
     var contextUsed: Int?
     /// Provider-authored percentage when it is more precise than token-event
@@ -961,6 +966,7 @@ struct AgentSession: Identifiable, Equatable, Sendable {
             && lhs.host == rhs.host
             && lhs.model == rhs.model
             && lhs.finishedAt == rhs.finishedAt
+            && lhs.stopError == rhs.stopError
             && lhs.parentSessionID == rhs.parentSessionID
             && lhs.parentTitle == rhs.parentTitle
             && lhs.subagentsWorking == rhs.subagentsWorking
@@ -2118,6 +2124,11 @@ final class AgentSessionStore: ObservableObject {
             session.finishedAt = finishedAt
             changed = true
         }
+        let stopError = state.isWorking ? nil : state.stopError
+        if session.stopError != stopError {
+            session.stopError = stopError
+            changed = true
+        }
         if session.provider != provider {
             session.provider = provider
             changed = true
@@ -2225,6 +2236,7 @@ final class AgentSessionStore: ObservableObject {
         built.isActive = state.isWorking
             && now.timeIntervalSince(state.lastEventAt) < AgentHookBridge.silentWorkingWindow
         built.finishedAt = built.provider == .cursor && !state.isWorking ? state.lastEventAt : nil
+        built.stopError = state.isWorking ? nil : state.stopError
         built.currentActivity = state.lastToolInputDescription
         built.model = (built.provider == .cursor ? currentT3RuntimeIndex().exactEntry(sessionID: built.id)?.model
             ?? CursorConversationModels.model(for: built.id) : nil) ?? state.model

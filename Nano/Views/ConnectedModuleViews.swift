@@ -2680,6 +2680,7 @@ struct AgentSessionStatusLabel: View {
         switch session.phase {
         case .needsYou: .orange
         case .working: Color(red: 0.24, green: 0.81, blue: 0.43)
+        case .done where session.stopError != nil: Color.red.opacity(0.85)
         case .done: .white.opacity(0.5)
         case .idle: .white.opacity(0.22)
         }
@@ -2689,6 +2690,7 @@ struct AgentSessionStatusLabel: View {
         switch session.phase {
         case .needsYou: Color.orange.opacity(0.95)
         case .working: .white.opacity(0.9)
+        case .done where session.stopError != nil: Color.red.opacity(0.85)
         case .done: .white.opacity(0.6)
         case .idle: .white.opacity(0.4)
         }

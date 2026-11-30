@@ -16866,6 +16866,26 @@
         }
       }
     },
+    "Stopped %@ ago": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ önce durdu"
+          }
+        }
+      }
+    },
+    "Stopped just now": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az önce durdu"
+          }
+        }
+      }
+    },
     "Stopped on an error": {
       "localizations": {
         "tr": {
