@@ -3186,28 +3186,59 @@ enum AgentCommandRisk {
         return words
     }
 
-    private static let wrappers: Set<String> = ["env", "command", "builtin", "exec", "time", "nice", "nohup", "caffeinate", "timeout", "gtimeout"]
+    private struct WrapperOptions {
+        var flags: Set<String> = []
+        var valued: Set<String> = []
+        var takesDuration = false
+    }
+
+    /// The options each wrapper takes before the command it runs. `env -S`
+    /// is absent on purpose: it splits a string into a command.
+    private static let wrapperOptions: [String: WrapperOptions] = [
+        "env": .init(flags: ["-i", "-0", "-v", "--ignore-environment", "--null"], valued: ["-u", "-P", "-C", "--unset", "--chdir"]),
+        "command": .init(flags: ["-p"]),
+        "builtin": .init(),
+        "exec": .init(flags: ["-c", "-l"], valued: ["-a"]),
+        "time": .init(flags: ["-p", "-l", "-h", "-a"], valued: ["-o"]),
+        "nice": .init(valued: ["-n", "--adjustment"]),
+        "nohup": .init(),
+        "caffeinate": .init(flags: ["-d", "-i", "-m", "-s", "-u"], valued: ["-t", "-w"]),
+        "timeout": .init(flags: ["-f", "-p", "-v", "--foreground", "--preserve-status", "--verbose"],
+                         valued: ["-s", "-k", "--signal", "--kill-after"], takesDuration: true),
+        "gtimeout": .init(flags: ["--foreground", "--preserve-status", "--verbose", "-v"],
+                          valued: ["-s", "-k", "--signal", "--kill-after"], takesDuration: true),
+    ]
     private static let shells: Set<String> = ["sh", "bash", "zsh", "dash", "fish", "ksh"]
 
     private static func segmentIsDestructive(_ segment: String, depth: Int) -> Bool {
         guard var words = words(segment) else { return true }
-        // Assignments and wrappers in front of the real program.
+        // Assignments and wrappers in front of the real program. Each
+        // wrapper's options are read by its own rules; an option it doesn't
+        // know makes the command unreadable.
         while let first = words.first {
             let name = URL(fileURLWithPath: first).lastPathComponent
-            if first.contains("=") && !first.hasPrefix("-") || wrappers.contains(name) {
+            if first.contains("=") && !first.hasPrefix("-") {
                 words.removeFirst()
-                // A wrapper's own options and arguments (`nice -n 5`,
-                // `timeout -s KILL 10`). `env -S` splits a string into a
-                // command: unreadable.
-                while let next = words.first, next.hasPrefix("-") || Double(next.trimmingCharacters(in: CharacterSet(charactersIn: "smhd"))) != nil {
-                    if next == "-S" || next.hasPrefix("--split-string") { return true }
+                continue
+            }
+            guard let options = wrapperOptions[name] else { break }
+            words.removeFirst()
+            while let next = words.first, next.hasPrefix("-") {
+                words.removeFirst()
+                if next == "--" { break }
+                if options.flags.contains(next) { continue }
+                if options.valued.contains(next) {
+                    guard !words.isEmpty else { return true }
                     words.removeFirst()
-                    if ["-n", "-s", "-k", "-a", "-u", "-C", "--signal", "--kill-after", "--unset", "--chdir"].contains(next), !words.isEmpty {
-                        words.removeFirst()
-                    }
+                    continue
                 }
-            } else {
-                break
+                return true
+            }
+            // `timeout 10 cmd`: the duration before the command.
+            if options.takesDuration {
+                guard let duration = words.first, Double(duration.trimmingCharacters(in: CharacterSet(charactersIn: "smhd"))) != nil
+                else { return true }
+                words.removeFirst()
             }
         }
         guard let first = words.first else { return false }

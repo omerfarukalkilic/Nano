@@ -1304,9 +1304,12 @@ final class AgentPermissionScopeLimitsTests: XCTestCase {
     }
 
     func testUnreadableCommandsCountAsDestructive() {
-        for command in ["$CMD -rf x", "${RM} x", "xargs -I {} rm {}", "env -S 'rm -rf x'", "timeout -s KILL 10 rm -rf x"] {
+        for command in ["$CMD -rf x", "${RM} x", "xargs -I {} rm {}", "env -S 'rm -rf x'", "timeout -s KILL 10 rm -rf x",
+                        "caffeinate -s rm -rf x", "nice -z rm -rf x", "nohup -n rm -rf x", "time -o log rm -rf x"] {
             XCTAssertTrue(AgentCommandRisk.isDestructive(command), command)
         }
         XCTAssertFalse(AgentCommandRisk.isDestructive("timeout 10 npm test"))
+        XCTAssertFalse(AgentCommandRisk.isDestructive("caffeinate -i npm test"))
+        XCTAssertFalse(AgentCommandRisk.isDestructive("nice -n 5 npm run build"))
     }
 }
