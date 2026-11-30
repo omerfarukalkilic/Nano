@@ -1278,3 +1278,35 @@ final class AgentPermissionHardeningTests: XCTestCase {
         }
     }
 }
+
+final class AgentPermissionScopeLimitsTests: XCTestCase {
+    func testCommandPrefixRulesNeedAHarmlessProgram() {
+        for rule in ["npm test", "npm run:*", "swift build:*", "git status", "git log:*", "ls -la"] {
+            XCTAssertTrue(AgentPermissionScope.safeCommandRule(rule), rule)
+        }
+        for rule in ["bash:*", "python3:*", "xargs:*", "git:*", "git push:*", "env FOO=1:*", "curl:*",
+                     "$CMD:*", "npx:*", "find .:*", "rm:*", "node scripts/x.js:*"] {
+            XCTAssertFalse(AgentPermissionScope.safeCommandRule(rule), rule)
+        }
+    }
+
+    func testFileAndFolderRulesMustNameSomething() {
+        for rule in ["**", "/**", "~/**", "//**", "domain:*", "domain:"] {
+            XCTAssertFalse(AgentPermissionScope.safePathOrDomainRule(rule), rule)
+        }
+        XCTAssertTrue(AgentPermissionScope.safePathOrDomainRule("src/**"))
+        XCTAssertTrue(AgentPermissionScope.safePathOrDomainRule("domain:docs.swift.org"))
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        for folder in ["/", "/Users", home, "\(home)/projects/..", "relative/path"] {
+            XCTAssertNil(AgentPermissionScope.safeFolder(folder), folder)
+        }
+        XCTAssertNotNil(AgentPermissionScope.safeFolder("\(home)/projects/app"))
+    }
+
+    func testUnreadableCommandsCountAsDestructive() {
+        for command in ["$CMD -rf x", "${RM} x", "xargs -I {} rm {}", "env -S 'rm -rf x'", "timeout -s KILL 10 rm -rf x"] {
+            XCTAssertTrue(AgentCommandRisk.isDestructive(command), command)
+        }
+        XCTAssertFalse(AgentCommandRisk.isDestructive("timeout 10 npm test"))
+    }
+}

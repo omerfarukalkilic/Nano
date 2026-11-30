@@ -2997,6 +2997,19 @@ private final class ResponseBox: @unchecked Sendable {
 /// are dropped.
 enum AgentPermissionScope {
     private static let destinations: Set<String> = ["session", "localSettings", "projectSettings"]
+    /// Tools a rule may name. Anything else, including unknown spellings,
+    /// gets no "don't ask again".
+    private static let tools: Set<String> = ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "Read", "Glob", "Grep", "WebFetch"]
+    /// Programs a `prefix:*` rule must not start with: they run other code,
+    /// or a later argument can make them destroy work.
+    private static let unsafePrefixPrograms: Set<String> = [
+        "sh", "bash", "zsh", "dash", "fish", "ksh", "env", "command", "builtin", "exec", "eval", "source", ".",
+        "xargs", "parallel", "time", "nice", "nohup", "timeout", "gtimeout", "caffeinate", "sudo", "doas", "su",
+        "python", "python3", "node", "ruby", "perl", "php", "osascript", "deno", "bun", "npx", "bunx",
+        "rm", "rmdir", "mv", "cp", "dd", "chmod", "chown", "chgrp", "find", "truncate", "shred", "diskutil",
+        "curl", "wget", "ssh", "scp", "rsync", "kill", "killall", "pkill", "launchctl", "defaults",
+    ]
+    private static let unsafeGitSubcommands: Set<String> = ["push", "reset", "clean", "branch", "checkout", "restore", "rebase", "filter-branch", "gc", "reflog", "update-ref", "config"]
 
     static func usable(_ raw: Any?) -> [[String: Any]] {
         guard let list = raw as? [[String: Any]] else { return [] }
@@ -3014,16 +3027,14 @@ enum AgentPermissionScope {
             else { return nil }
             var rules: [[String: String]] = []
             for rule in raw {
-                guard let tool = rule["toolName"] as? String, !tool.isEmpty,
-                      let content = rule["ruleContent"] as? String,
-                      !content.trimmingCharacters(in: .whitespaces).isEmpty,
-                      content != "*", content != ":*"
+                guard let tool = rule["toolName"] as? String, tools.contains(tool),
+                      let content = (rule["ruleContent"] as? String)?.trimmingCharacters(in: .whitespaces),
+                      !content.isEmpty
                 else { return nil }
                 if tool == "Bash" {
-                    // `npm run:*` allows every command starting with it; the
-                    // prefix itself must be harmless and plain.
-                    let prefix = content.hasSuffix(":*") ? String(content.dropLast(2)) : content
-                    guard !prefix.contains("*"), !AgentCommandRisk.isDestructive(prefix) else { return nil }
+                    guard safeCommandRule(content) else { return nil }
+                } else {
+                    guard safePathOrDomainRule(content) else { return nil }
                 }
                 rules.append(["toolName": tool, "ruleContent": content])
             }
@@ -3032,13 +3043,58 @@ enum AgentPermissionScope {
             guard suggestion["mode"] as? String == "acceptEdits", destination == "session" else { return nil }
             return ["type": "setMode", "mode": "acceptEdits", "destination": "session"]
         case "addDirectories":
-            guard let folders = suggestion["directories"] as? [String], !folders.isEmpty,
-                  folders.allSatisfy({ $0.hasPrefix("/") && $0 != "/" })
-            else { return nil }
+            guard let raw = suggestion["directories"] as? [String], !raw.isEmpty else { return nil }
+            var folders: [String] = []
+            for folder in raw {
+                guard let safe = safeFolder(folder) else { return nil }
+                folders.append(safe)
+            }
             return ["type": "addDirectories", "directories": folders, "destination": destination]
         default:
             return nil
         }
+    }
+
+    /// `npm test` or `npm run:*`: a plain command whose program can't run
+    /// other code or destroy work whatever follows it.
+    static func safeCommandRule(_ content: String) -> Bool {
+        let prefix = content.hasSuffix(":*") ? String(content.dropLast(2)) : content
+        guard !prefix.isEmpty, !prefix.contains("*"), !prefix.contains("$"),
+              !AgentCommandRisk.isDestructive(prefix)
+        else { return false }
+        let words = prefix.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let program = words.first,
+              program.allSatisfy({ $0.isLetter || $0.isNumber || "-_.".contains($0) }),
+              !unsafePrefixPrograms.contains(program.lowercased())
+        else { return false }
+        if program == "git" {
+            guard let sub = words.dropFirst().first(where: { !$0.hasPrefix("-") }),
+                  !unsafeGitSubcommands.contains(sub)
+            else { return false }
+        }
+        return true
+    }
+
+    /// A file pattern or a fetch domain that names something, not everything.
+    static func safePathOrDomainRule(_ content: String) -> Bool {
+        let broad: Set<String> = ["*", "**", "/**", "//**", "~/**", "~/*", "/*", "./**", "domain:*"]
+        guard !broad.contains(content), !content.hasPrefix("//"), !content.hasPrefix("~/") || content.count > 4 else { return false }
+        if content.hasPrefix("domain:") {
+            let host = content.dropFirst("domain:".count)
+            return !host.isEmpty && !host.contains("*")
+        }
+        return true
+    }
+
+    /// A folder below the home folder's own level: not `/`, `~`, `/Users`,
+    /// or a top-level system folder, after `..` and symlinks are resolved.
+    static func safeFolder(_ path: String) -> String? {
+        guard path.hasPrefix("/") else { return nil }
+        let resolved = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
+        let parts = resolved.split(separator: "/")
+        guard parts.count >= 3, resolved != home, !home.hasPrefix(resolved + "/") else { return nil }
+        return resolved
     }
 
     /// A short button label and the exact scope for its tooltip and the log.
@@ -3140,13 +3196,23 @@ enum AgentCommandRisk {
             let name = URL(fileURLWithPath: first).lastPathComponent
             if first.contains("=") && !first.hasPrefix("-") || wrappers.contains(name) {
                 words.removeFirst()
-                // A wrapper's own options and arguments (`nice -n 5`, `timeout 10`).
-                while let next = words.first, next.hasPrefix("-") || Double(next) != nil { words.removeFirst() }
+                // A wrapper's own options and arguments (`nice -n 5`,
+                // `timeout -s KILL 10`). `env -S` splits a string into a
+                // command: unreadable.
+                while let next = words.first, next.hasPrefix("-") || Double(next.trimmingCharacters(in: CharacterSet(charactersIn: "smhd"))) != nil {
+                    if next == "-S" || next.hasPrefix("--split-string") { return true }
+                    words.removeFirst()
+                    if ["-n", "-s", "-k", "-a", "-u", "-C", "--signal", "--kill-after", "--unset", "--chdir"].contains(next), !words.isEmpty {
+                        words.removeFirst()
+                    }
+                }
             } else {
                 break
             }
         }
         guard let first = words.first else { return false }
+        // `$CMD`, `${…}`: the program isn't known until the shell runs it.
+        guard !first.contains("$") else { return true }
         let program = URL(fileURLWithPath: first).lastPathComponent
         let args = Array(words.dropFirst())
         let flags = args.filter { $0.hasPrefix("-") }
@@ -3163,8 +3229,10 @@ enum AgentCommandRisk {
         switch program {
         case "eval", "source", ".": return true
         case "xargs", "parallel":
-            let inner = args.drop { $0.hasPrefix("-") }
-            return inner.isEmpty || isDestructive(inner.joined(separator: " "), depth: depth + 1)
+            // Options with values (`-I {}`, `-n 1`) make the inner command
+            // unreadable here; only a plain `xargs <command>` is checked.
+            guard args.first.map({ !$0.hasPrefix("-") }) == true else { return true }
+            return isDestructive(args.joined(separator: " "), depth: depth + 1)
         case "sudo", "doas", "su", "dd", "shred", "diskutil", "truncate", "srm": return true
         case "rm":
             let recursive = shortFlag("r") || shortFlag("R") || flags.contains("--recursive")
