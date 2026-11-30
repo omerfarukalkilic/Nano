@@ -3072,8 +3072,28 @@ enum AgentPermissionScope {
                   !unsafeGitSubcommands.contains(sub)
             else { return false }
         }
-        return true
+        // An exact command matches only itself. A `prefix:*` rule matches
+        // whatever follows, so it needs a program and subcommand known to
+        // only read or build.
+        guard content.hasSuffix(":*") else { return true }
+        let sub = words.dropFirst().first ?? ""
+        return wildcardAllowed[program]?.contains(sub) == true
     }
+
+    /// Program → subcommands a `prefix:*` rule may cover. "" is the program
+    /// on its own.
+    private static let wildcardAllowed: [String: Set<String>] = [
+        "npm": ["test", "run", "ci", "ls", "outdated", "view"],
+        "pnpm": ["test", "run", "ls", "outdated"],
+        "yarn": ["test", "run"],
+        "swift": ["build", "test"],
+        "xcodebuild": [""],
+        "cargo": ["build", "test", "check", "clippy", "fmt"],
+        "go": ["build", "test", "vet"],
+        "git": ["status", "log", "diff", "show", "blame", "fetch"],
+        "ls": [""], "cat": [""], "head": [""], "tail": [""], "wc": [""], "grep": [""], "rg": [""],
+        "pwd": [""], "which": [""], "echo": [""],
+    ]
 
     /// A file pattern or a fetch domain that names something, not everything.
     static func safePathOrDomainRule(_ content: String) -> Bool {

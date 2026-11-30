@@ -1285,7 +1285,8 @@ final class AgentPermissionScopeLimitsTests: XCTestCase {
             XCTAssertTrue(AgentPermissionScope.safeCommandRule(rule), rule)
         }
         for rule in ["bash:*", "python3:*", "xargs:*", "git:*", "git push:*", "env FOO=1:*", "curl:*",
-                     "$CMD:*", "npx:*", "find .:*", "rm:*", "node scripts/x.js:*"] {
+                     "$CMD:*", "npx:*", "find .:*", "rm:*", "node scripts/x.js:*",
+                     "npm exec:*", "npm:*", "git submodule:*", "make:*", "sed:*", "tar:*"] {
             XCTAssertFalse(AgentPermissionScope.safeCommandRule(rule), rule)
         }
     }
