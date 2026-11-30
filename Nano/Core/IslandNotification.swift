@@ -288,6 +288,12 @@ struct IslandAgentAttention: Equatable, Sendable {
         return value.contains("failed") || value.hasPrefix("error:") || value == "error"
     }
 
+    /// Allowing this command takes a held press: it can destroy work.
+    var needsHeldAllow: Bool {
+        kind == .permission && respondsThroughBridge
+            && commandPreview.map(AgentCommandRisk.isDestructive) == true
+    }
+
     var commandPreview: String? {
         guard kind == .permission else { return nil }
         if case let .command(command) = preview { return command }

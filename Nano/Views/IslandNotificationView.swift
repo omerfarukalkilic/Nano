@@ -1108,10 +1108,23 @@ private struct AgentNotificationCard: View {
                             viewModel.hookBridge.respond(to: attention.requestID, choice: deny.id)
                         }
                     }
+                    if let always = attention.options.first(where: { $0.id == AgentHookBridge.alwaysChoice }) {
+                        actionButton(always.label) {
+                            viewModel.hookBridge.respond(to: attention.requestID, choice: always.id)
+                        }
+                        .help(always.detail ?? always.label)
+                    }
                     if let allow = attention.options.first(where: { $0.id == 1 })
                         ?? attention.options.last {
-                        actionButton(allow.label, prominent: true) {
-                            viewModel.hookBridge.respond(to: attention.requestID, choice: allow.id)
+                        if attention.needsHeldAllow {
+                            HoldToConfirmButton(title: String(localized: "Hold to allow"), tint: providerTint) {
+                                viewModel.hookBridge.respond(to: attention.requestID, choice: allow.id)
+                            }
+                            .help(String(localized: "This command can destroy work. Hold to allow it."))
+                        } else {
+                            actionButton(allow.label, prominent: true) {
+                                viewModel.hookBridge.respond(to: attention.requestID, choice: allow.id)
+                            }
                         }
                     }
                 }
@@ -1887,5 +1900,51 @@ private struct AgentSetupCard: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.nanoPress)
+    }
+}
+
+
+/// Allows only after a held press, filling as it is held: a quick click or
+/// Return can't approve a command that destroys work.
+private struct HoldToConfirmButton: View {
+    let title: String
+    let tint: Color
+    let action: () -> Void
+    @State private var progress: CGFloat = 0
+    @State private var done = false
+    static let duration: Double = 1
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 10.5, weight: .semibold))
+            .lineLimit(1)
+            .foregroundStyle(Color.black.opacity(0.9))
+            .padding(.horizontal, 10)
+            .frame(minWidth: 40, minHeight: 30)
+            .background {
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Color(red: 0.94, green: 0.93, blue: 0.9).opacity(0.55)
+                        Color(red: 0.94, green: 0.93, blue: 0.9)
+                            .frame(width: proxy.size.width * progress)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .contentShape(Rectangle())
+            .onLongPressGesture(minimumDuration: Self.duration, maximumDistance: 30) {
+                guard !done else { return }
+                done = true
+                action()
+            } onPressingChanged: { pressing in
+                guard !done else { return }
+                if pressing {
+                    withAnimation(.linear(duration: Self.duration)) { progress = 1 }
+                } else {
+                    withAnimation(.easeOut(duration: 0.2)) { progress = 0 }
+                }
+            }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
     }
 }

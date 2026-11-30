@@ -27,6 +27,9 @@ final class AgentHookBridge: ObservableObject {
     struct Option: Identifiable, Equatable, Sendable {
         let id: Int
         let label: String
+        /// Spelled out on hover: what a short label like "Don't ask again"
+        /// actually allows.
+        var detail: String? = nil
     }
 
     struct PendingRequest: Identifiable, Equatable, Sendable {
@@ -35,7 +38,7 @@ final class AgentHookBridge: ObservableObject {
         let kind: RequestKind
         let title: String
         let detail: String?
-        let options: [Option]
+        var options: [Option]
         let sessionID: String?
         let receivedAt: Date
         /// True only when this card owns a blocked hook continuation that Nano
@@ -276,6 +279,9 @@ final class AgentHookBridge: ObservableObject {
     private var waiters: [String: CheckedContinuation<Int?, Never>] = [:]
     /// Text sent with `reply(to:text:)`, read once the request's waiter resumes.
     private var writtenReplies: [String: String] = [:]
+    /// Claude's own "don't ask again" rules for a permission card, handed
+    /// back unchanged when the user picks that option.
+    private var permissionSuggestions: [String: [[String: Any]]] = [:]
     private var waiterExpiryTasks: [String: Task<Void, Never>] = [:]
     /// Requests whose hook died unanswered, so `decision(for:)` can tell a
     /// retraction from a dismissal.
@@ -610,6 +616,17 @@ final class AgentHookBridge: ObservableObject {
                 )
             )
 
+            // Claude offers the same "don't ask again" scope its terminal
+            // prompt has. A destructive command never gets it.
+            let suggestions = AgentPermissionScope.usable(event["permission_suggestions"])
+            if answerable, adapter?.decisionEncoding == .hookSpecificOutput,
+               !suggestions.isEmpty, tool != "ExitPlanMode",
+               !AgentCommandRisk.isDestructive(input["command"] as? String ?? ""),
+               let scope = AgentPermissionScope.describe(suggestions) {
+                request.options.append(Option(id: Self.alwaysChoice, label: scope.label, detail: scope.detail))
+                permissionSuggestions[request.id] = suggestions
+            }
+
             // Claude hands a denied plan's message to the model, so it can
             // keep planning with what the user wants changed.
             if case .plan = request.preview, answerable,
@@ -627,13 +644,23 @@ final class AgentHookBridge: ObservableObject {
                 return nil
             }
 
-            guard let choice = await decision(for: request, hookPIDs: hookPIDs) else { return nil }
+            let choice = await decision(for: request, hookPIDs: hookPIDs)
+            let suggested = permissionSuggestions.removeValue(forKey: request.id)
+            guard let choice else { return nil }
             let note = writtenReplies.removeValue(forKey: request.id)
+            let allowed = choice == 1 || choice == Self.alwaysChoice
+            AgentDecisionLog.record(
+                provider: source, tool: tool,
+                target: request.detail ?? "",
+                decision: allowed ? "allow" : "deny",
+                scope: choice == Self.alwaysChoice ? AgentPermissionScope.describe(suggested ?? [])?.detail : nil
+            )
             guard let response = adapter?.permissionResponse(
-                allowed: choice == 1,
-                message: choice == 1 ? nil : note,
+                allowed: allowed,
+                message: allowed ? nil : note,
                 // Claude's plan approval needs the plan handed back with it.
-                updatedInput: tool == "ExitPlanMode" ? input : nil
+                updatedInput: tool == "ExitPlanMode" ? input : nil,
+                updatedPermissions: choice == Self.alwaysChoice ? suggested : nil
             ) else {
                 return nil
             }
@@ -1353,7 +1380,7 @@ final class AgentHookBridge: ObservableObject {
         let retracted = retractedByAgent.remove(request.id) != nil
         let outcome: Outcome?
         switch (request.kind, choice) {
-        case (.permission, 1): outcome = .allowed
+        case (.permission, 1), (.permission, Self.alwaysChoice): outcome = .allowed
         case (.permission, 0): outcome = .denied
         case (.permission, nil) where retracted: outcome = .answeredElsewhere
         default: outcome = nil
@@ -1407,6 +1434,8 @@ final class AgentHookBridge: ObservableObject {
 
     /// The choice a written answer resumes a question with; no option has it.
     nonisolated static let writtenChoice = -1
+    /// A permission card's "don't ask again": allow, and keep Claude's rule.
+    nonisolated static let alwaysChoice = 2
 
     // MARK: - Waits only the agent's window can answer
 
@@ -2956,4 +2985,368 @@ private final class HookSocketServer: @unchecked Sendable {
 /// Carries the async result back to the blocked socket thread.
 private final class ResponseBox: @unchecked Sendable {
     var value: Data?
+}
+
+
+/// Claude's `permission_suggestions`: the rules its own prompt offers with
+/// "Yes, and don't ask again". Each one is rebuilt from fields checked here,
+/// never passed through as received, and only the narrow kinds survive: a
+/// rule with content (a bare `Bash` would allow every command), edits for
+/// one session, or a folder. Mode switches past acceptEdits, deny rules,
+/// rules that could match a destructive command, and unknown destinations
+/// are dropped.
+enum AgentPermissionScope {
+    private static let destinations: Set<String> = ["session", "localSettings", "projectSettings"]
+    /// Tools a rule may name. Anything else, including unknown spellings,
+    /// gets no "don't ask again".
+    private static let tools: Set<String> = ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "Read", "Glob", "Grep", "WebFetch"]
+    /// Programs a `prefix:*` rule must not start with: they run other code,
+    /// or a later argument can make them destroy work.
+    private static let unsafePrefixPrograms: Set<String> = [
+        "sh", "bash", "zsh", "dash", "fish", "ksh", "env", "command", "builtin", "exec", "eval", "source", ".",
+        "xargs", "parallel", "time", "nice", "nohup", "timeout", "gtimeout", "caffeinate", "sudo", "doas", "su",
+        "python", "python3", "node", "ruby", "perl", "php", "osascript", "deno", "bun", "npx", "bunx",
+        "rm", "rmdir", "mv", "cp", "dd", "chmod", "chown", "chgrp", "find", "truncate", "shred", "diskutil",
+        "curl", "wget", "ssh", "scp", "rsync", "kill", "killall", "pkill", "launchctl", "defaults",
+    ]
+    private static let unsafeGitSubcommands: Set<String> = ["push", "reset", "clean", "branch", "checkout", "restore", "rebase", "filter-branch", "gc", "reflog", "update-ref", "config"]
+
+    static func usable(_ raw: Any?) -> [[String: Any]] {
+        guard let list = raw as? [[String: Any]] else { return [] }
+        return list.compactMap(rebuilt)
+    }
+
+    private static func rebuilt(_ suggestion: [String: Any]) -> [String: Any]? {
+        guard let destination = suggestion["destination"] as? String, destinations.contains(destination) else {
+            return nil
+        }
+        switch suggestion["type"] as? String {
+        case "addRules":
+            guard suggestion["behavior"] as? String == "allow",
+                  let raw = suggestion["rules"] as? [[String: Any]], !raw.isEmpty
+            else { return nil }
+            var rules: [[String: String]] = []
+            for rule in raw {
+                guard let tool = rule["toolName"] as? String, tools.contains(tool),
+                      let content = (rule["ruleContent"] as? String)?.trimmingCharacters(in: .whitespaces),
+                      !content.isEmpty
+                else { return nil }
+                if tool == "Bash" {
+                    guard safeCommandRule(content) else { return nil }
+                } else {
+                    guard safePathOrDomainRule(content) else { return nil }
+                }
+                rules.append(["toolName": tool, "ruleContent": content])
+            }
+            return ["type": "addRules", "behavior": "allow", "destination": destination, "rules": rules]
+        case "setMode":
+            guard suggestion["mode"] as? String == "acceptEdits", destination == "session" else { return nil }
+            return ["type": "setMode", "mode": "acceptEdits", "destination": "session"]
+        case "addDirectories":
+            guard let raw = suggestion["directories"] as? [String], !raw.isEmpty else { return nil }
+            var folders: [String] = []
+            for folder in raw {
+                guard let safe = safeFolder(folder) else { return nil }
+                folders.append(safe)
+            }
+            return ["type": "addDirectories", "directories": folders, "destination": destination]
+        default:
+            return nil
+        }
+    }
+
+    /// `npm test` or `npm run:*`: a plain command whose program can't run
+    /// other code or destroy work whatever follows it.
+    static func safeCommandRule(_ content: String) -> Bool {
+        let prefix = content.hasSuffix(":*") ? String(content.dropLast(2)) : content
+        guard !prefix.isEmpty, !prefix.contains("*"), !prefix.contains("$"),
+              !AgentCommandRisk.isDestructive(prefix)
+        else { return false }
+        let words = prefix.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let program = words.first,
+              program.allSatisfy({ $0.isLetter || $0.isNumber || "-_.".contains($0) }),
+              !unsafePrefixPrograms.contains(program.lowercased())
+        else { return false }
+        if program == "git" {
+            guard let sub = words.dropFirst().first(where: { !$0.hasPrefix("-") }),
+                  !unsafeGitSubcommands.contains(sub)
+            else { return false }
+        }
+        // An exact command matches only itself. A `prefix:*` rule matches
+        // whatever follows, so it needs a program and subcommand known to
+        // only read or build.
+        guard content.hasSuffix(":*") else { return true }
+        let sub = words.dropFirst().first ?? ""
+        return wildcardAllowed[program]?.contains(sub) == true
+    }
+
+    /// Program → subcommands a `prefix:*` rule may cover. "" is the program
+    /// on its own.
+    private static let wildcardAllowed: [String: Set<String>] = [
+        "npm": ["test", "run", "ci", "ls", "outdated", "view"],
+        "pnpm": ["test", "run", "ls", "outdated"],
+        "yarn": ["test", "run"],
+        "swift": ["build", "test"],
+        "xcodebuild": [""],
+        "cargo": ["build", "test", "check", "clippy", "fmt"],
+        "go": ["build", "test", "vet"],
+        "git": ["status", "log", "diff", "show", "blame", "fetch"],
+        "ls": [""], "cat": [""], "head": [""], "tail": [""], "wc": [""], "grep": [""], "rg": [""],
+        "pwd": [""], "which": [""], "echo": [""],
+    ]
+
+    /// A file pattern or a fetch domain that names something, not everything.
+    static func safePathOrDomainRule(_ content: String) -> Bool {
+        let broad: Set<String> = ["*", "**", "/**", "//**", "~/**", "~/*", "/*", "./**", "domain:*"]
+        guard !broad.contains(content), !content.hasPrefix("//"), !content.hasPrefix("~/") || content.count > 4 else { return false }
+        if content.hasPrefix("domain:") {
+            let host = content.dropFirst("domain:".count)
+            return !host.isEmpty && !host.contains("*")
+        }
+        return true
+    }
+
+    /// A folder below the home folder's own level: not `/`, `~`, `/Users`,
+    /// or a top-level system folder, after `..` and symlinks are resolved.
+    static func safeFolder(_ path: String) -> String? {
+        guard path.hasPrefix("/") else { return nil }
+        let resolved = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
+        let parts = resolved.split(separator: "/")
+        guard parts.count >= 3, resolved != home, !home.hasPrefix(resolved + "/") else { return nil }
+        return resolved
+    }
+
+    /// A short button label and the exact scope for its tooltip and the log.
+    static func describe(_ suggestions: [[String: Any]]) -> (label: String, detail: String)? {
+        guard let first = suggestions.first else { return nil }
+        let details = suggestions.compactMap(detail)
+        guard !details.isEmpty else { return nil }
+        let label: String = switch first["type"] as? String {
+        case "setMode": String(localized: "Allow all edits")
+        case "addDirectories": String(localized: "Allow folder")
+        default: String(localized: "Don't ask again")
+        }
+        return (label, details.joined(separator: "; "))
+    }
+
+    private static func detail(_ suggestion: [String: Any]) -> String? {
+        let place = placement(suggestion["destination"] as? String)
+        switch suggestion["type"] as? String {
+        case "addRules":
+            let rules = ((suggestion["rules"] as? [[String: String]]) ?? []).compactMap { rule -> String? in
+                guard let tool = rule["toolName"], let content = rule["ruleContent"] else { return nil }
+                return "\(tool)(\(content))"
+            }
+            guard !rules.isEmpty else { return nil }
+            return String(localized: "Always allow \(rules.joined(separator: ", ")) \(place)")
+        case "setMode":
+            return String(localized: "Accept every edit \(place)")
+        case "addDirectories":
+            let folders = (suggestion["directories"] as? [String]) ?? []
+            return String(localized: "Allow work in \(folders.joined(separator: ", ")) \(place)")
+        default:
+            return nil
+        }
+    }
+
+    private static func placement(_ destination: String?) -> String {
+        switch destination {
+        case "session": String(localized: "for this session")
+        default: String(localized: "in this project")
+        }
+    }
+}
+
+/// Commands that destroy work or reach past the project: these take a held
+/// press to allow, and are never offered "don't ask again". Wrappers are
+/// unwrapped and checked inside; anything that runs code it can't see
+/// (eval, a substitution, an unreadable `sh -c`) counts as destructive.
+enum AgentCommandRisk {
+    static func isDestructive(_ command: String) -> Bool {
+        isDestructive(command, depth: 0)
+    }
+
+    private static func isDestructive(_ command: String, depth: Int) -> Bool {
+        guard depth < 4 else { return true }
+        // Code that runs before the command is known.
+        if command.contains("$(") || command.contains("`") || command.contains("<(") { return true }
+        var text = command
+        for separator in ["&&", "||", "|&"] { text = text.replacingOccurrences(of: separator, with: "\n") }
+        let segments = text.split(whereSeparator: { ";|&\n".contains($0) })
+        return segments.contains { segmentIsDestructive(String($0), depth: depth) }
+    }
+
+    /// Words of a segment with quotes removed: `"rm" -rf` is still `rm`.
+    /// A quote that never closes makes the whole segment unreadable.
+    private static func words(_ segment: String) -> [String]? {
+        var words: [String] = []
+        var current = ""
+        var quote: Character?
+        var started = false
+        for character in segment {
+            if let open = quote {
+                if character == open { quote = nil } else { current.append(character) }
+            } else if character == "\"" || character == "'" {
+                quote = character
+                started = true
+            } else if character.isWhitespace {
+                if started || !current.isEmpty { words.append(current) }
+                current = ""
+                started = false
+            } else if character == "\\" {
+                continue
+            } else {
+                current.append(character)
+                started = true
+            }
+        }
+        guard quote == nil else { return nil }
+        if started || !current.isEmpty { words.append(current) }
+        return words
+    }
+
+    private struct WrapperOptions {
+        var flags: Set<String> = []
+        var valued: Set<String> = []
+        var takesDuration = false
+    }
+
+    /// The options each wrapper takes before the command it runs. `env -S`
+    /// is absent on purpose: it splits a string into a command.
+    private static let wrapperOptions: [String: WrapperOptions] = [
+        "env": .init(flags: ["-i", "-0", "-v", "--ignore-environment", "--null"], valued: ["-u", "-P", "-C", "--unset", "--chdir"]),
+        "command": .init(flags: ["-p"]),
+        "builtin": .init(),
+        "exec": .init(flags: ["-c", "-l"], valued: ["-a"]),
+        "time": .init(flags: ["-p", "-l", "-h", "-a"], valued: ["-o"]),
+        "nice": .init(valued: ["-n", "--adjustment"]),
+        "nohup": .init(),
+        "caffeinate": .init(flags: ["-d", "-i", "-m", "-s", "-u"], valued: ["-t", "-w"]),
+        "timeout": .init(flags: ["-f", "-p", "-v", "--foreground", "--preserve-status", "--verbose"],
+                         valued: ["-s", "-k", "--signal", "--kill-after"], takesDuration: true),
+        "gtimeout": .init(flags: ["--foreground", "--preserve-status", "--verbose", "-v"],
+                          valued: ["-s", "-k", "--signal", "--kill-after"], takesDuration: true),
+    ]
+    private static let shells: Set<String> = ["sh", "bash", "zsh", "dash", "fish", "ksh"]
+
+    private static func segmentIsDestructive(_ segment: String, depth: Int) -> Bool {
+        guard var words = words(segment) else { return true }
+        // Assignments and wrappers in front of the real program. Each
+        // wrapper's options are read by its own rules; an option it doesn't
+        // know makes the command unreadable.
+        while let first = words.first {
+            let name = URL(fileURLWithPath: first).lastPathComponent
+            if first.contains("=") && !first.hasPrefix("-") {
+                words.removeFirst()
+                continue
+            }
+            guard let options = wrapperOptions[name] else { break }
+            words.removeFirst()
+            while let next = words.first, next.hasPrefix("-") {
+                words.removeFirst()
+                if next == "--" { break }
+                if options.flags.contains(next) { continue }
+                if options.valued.contains(next) {
+                    guard !words.isEmpty else { return true }
+                    words.removeFirst()
+                    continue
+                }
+                return true
+            }
+            // `timeout 10 cmd`: the duration before the command.
+            if options.takesDuration {
+                guard let duration = words.first, Double(duration.trimmingCharacters(in: CharacterSet(charactersIn: "smhd"))) != nil
+                else { return true }
+                words.removeFirst()
+            }
+        }
+        guard let first = words.first else { return false }
+        // `$CMD`, `${…}`: the program isn't known until the shell runs it.
+        guard !first.contains("$") else { return true }
+        let program = URL(fileURLWithPath: first).lastPathComponent
+        let args = Array(words.dropFirst())
+        let flags = args.filter { $0.hasPrefix("-") }
+        func shortFlag(_ letter: Character) -> Bool {
+            flags.contains { !$0.hasPrefix("--") && $0.dropFirst().contains(letter) }
+        }
+        if shells.contains(program) {
+            // `bash -c "…"` runs the string: check it. A script file can't be read here.
+            guard let index = args.firstIndex(where: { $0.hasPrefix("-") && !$0.hasPrefix("--") && $0.contains("c") }),
+                  index + 1 < args.count
+            else { return !args.isEmpty }
+            return isDestructive(args[index + 1], depth: depth + 1)
+        }
+        switch program {
+        case "eval", "source", ".": return true
+        case "xargs", "parallel":
+            // Options with values (`-I {}`, `-n 1`) make the inner command
+            // unreadable here; only a plain `xargs <command>` is checked.
+            guard args.first.map({ !$0.hasPrefix("-") }) == true else { return true }
+            return isDestructive(args.joined(separator: " "), depth: depth + 1)
+        case "sudo", "doas", "su", "dd", "shred", "diskutil", "truncate", "srm": return true
+        case "rm":
+            let recursive = shortFlag("r") || shortFlag("R") || flags.contains("--recursive")
+            let force = shortFlag("f") || flags.contains("--force")
+            return recursive && force
+        case "chmod", "chown", "chgrp":
+            return shortFlag("R") || flags.contains("--recursive")
+        case "find":
+            return args.contains("-delete") || args.contains("-exec") || args.contains("-execdir")
+        case "git":
+            guard let sub = args.first(where: { !$0.hasPrefix("-") }) else { return false }
+            switch sub {
+            case "push":
+                return flags.contains { $0 == "-f" || $0 == "--force" || $0.hasPrefix("--force-with-lease") || $0 == "--mirror" || $0 == "--delete" || $0 == "-d" }
+                    || args.contains { $0.hasPrefix(":") || $0.hasPrefix("+") }
+            case "reset": return flags.contains("--hard")
+            case "clean": return shortFlag("f") || flags.contains("--force")
+            case "branch": return shortFlag("D")
+            case "checkout", "restore": return args.contains(".") || args.contains("--")
+            default: return false
+            }
+        default:
+            if program.hasPrefix("mkfs") { return true }
+        }
+        let upper = segment.uppercased()
+        return upper.contains("DROP TABLE") || upper.contains("DROP DATABASE")
+            || upper.contains("DROP SCHEMA") || upper.contains("TRUNCATE TABLE")
+    }
+}
+
+/// Every answer Nano gives a permission card, one JSON line each, kept on
+/// this Mac only. Off with `agents.decisionLog` set to false.
+enum AgentDecisionLog {
+    static let defaultsKey = "agents.decisionLog"
+
+    static var file: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Nano/decisions.jsonl")
+    }
+
+    static func record(provider: String, tool: String, target: String, decision: String, scope: String?,
+                       at date: Date = Date(), to url: URL = file, defaults: UserDefaults = .standard) {
+        guard defaults.object(forKey: defaultsKey) as? Bool ?? true else { return }
+        // The test host shares this Mac's Application Support; its answers
+        // are not the user's.
+        if url == file, NSClassFromString("XCTestCase") != nil { return }
+        var entry: [String: Any] = [
+            "at": ISO8601DateFormatter().string(from: date),
+            "agent": provider,
+            "tool": tool,
+            "target": String(target.prefix(200)),
+            "decision": decision,
+        ]
+        if let scope { entry["scope"] = scope }
+        guard var line = try? JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys]) else { return }
+        line.append(0x0A)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: line)
+        } else {
+            try? line.write(to: url)
+        }
+    }
 }
