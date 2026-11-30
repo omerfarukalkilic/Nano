@@ -1281,12 +1281,13 @@ final class AgentPermissionHardeningTests: XCTestCase {
 
 final class AgentPermissionScopeLimitsTests: XCTestCase {
     func testCommandPrefixRulesNeedAHarmlessProgram() {
-        for rule in ["npm test", "npm run:*", "swift build:*", "git status", "git log:*", "ls -la"] {
+        for rule in ["npm test", "npm test:*", "swift build:*", "git status", "git log -5", "ls -la", "rg TODO"] {
             XCTAssertTrue(AgentPermissionScope.safeCommandRule(rule), rule)
         }
         for rule in ["bash:*", "python3:*", "xargs:*", "git:*", "git push:*", "env FOO=1:*", "curl:*",
                      "$CMD:*", "npx:*", "find .:*", "rm:*", "node scripts/x.js:*",
-                     "npm exec:*", "npm:*", "git submodule:*", "make:*", "sed:*", "tar:*"] {
+                     "npm exec:*", "npm:*", "git submodule:*", "make:*", "sed:*", "tar:*",
+                     "rg:*", "grep:*", "git log:*", "git diff:*", "git show:*", "git fetch:*", "npm run:*", "cat:*"] {
             XCTAssertFalse(AgentPermissionScope.safeCommandRule(rule), rule)
         }
     }
