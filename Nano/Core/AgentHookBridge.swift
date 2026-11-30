@@ -2989,23 +2989,55 @@ private final class ResponseBox: @unchecked Sendable {
 
 
 /// Claude's `permission_suggestions`: the rules its own prompt offers with
-/// "Yes, and don't ask again". Only the kinds that widen access a little are
-/// passed on; a suggestion to switch permission modes wholesale is not.
+/// "Yes, and don't ask again". Each one is rebuilt from fields checked here,
+/// never passed through as received, and only the narrow kinds survive: a
+/// rule with content (a bare `Bash` would allow every command), edits for
+/// one session, or a folder. Mode switches past acceptEdits, deny rules,
+/// rules that could match a destructive command, and unknown destinations
+/// are dropped.
 enum AgentPermissionScope {
+    private static let destinations: Set<String> = ["session", "localSettings", "projectSettings"]
+
     static func usable(_ raw: Any?) -> [[String: Any]] {
         guard let list = raw as? [[String: Any]] else { return [] }
-        return list.filter { suggestion in
-            switch suggestion["type"] as? String {
-            case "addRules":
-                return suggestion["behavior"] as? String == "allow"
-                    && !((suggestion["rules"] as? [[String: Any]]) ?? []).isEmpty
-            case "setMode":
-                return suggestion["mode"] as? String == "acceptEdits"
-            case "addDirectories":
-                return !((suggestion["directories"] as? [String]) ?? []).isEmpty
-            default:
-                return false
+        return list.compactMap(rebuilt)
+    }
+
+    private static func rebuilt(_ suggestion: [String: Any]) -> [String: Any]? {
+        guard let destination = suggestion["destination"] as? String, destinations.contains(destination) else {
+            return nil
+        }
+        switch suggestion["type"] as? String {
+        case "addRules":
+            guard suggestion["behavior"] as? String == "allow",
+                  let raw = suggestion["rules"] as? [[String: Any]], !raw.isEmpty
+            else { return nil }
+            var rules: [[String: String]] = []
+            for rule in raw {
+                guard let tool = rule["toolName"] as? String, !tool.isEmpty,
+                      let content = rule["ruleContent"] as? String,
+                      !content.trimmingCharacters(in: .whitespaces).isEmpty,
+                      content != "*", content != ":*"
+                else { return nil }
+                if tool == "Bash" {
+                    // `npm run:*` allows every command starting with it; the
+                    // prefix itself must be harmless and plain.
+                    let prefix = content.hasSuffix(":*") ? String(content.dropLast(2)) : content
+                    guard !prefix.contains("*"), !AgentCommandRisk.isDestructive(prefix) else { return nil }
+                }
+                rules.append(["toolName": tool, "ruleContent": content])
             }
+            return ["type": "addRules", "behavior": "allow", "destination": destination, "rules": rules]
+        case "setMode":
+            guard suggestion["mode"] as? String == "acceptEdits", destination == "session" else { return nil }
+            return ["type": "setMode", "mode": "acceptEdits", "destination": "session"]
+        case "addDirectories":
+            guard let folders = suggestion["directories"] as? [String], !folders.isEmpty,
+                  folders.allSatisfy({ $0.hasPrefix("/") && $0 != "/" })
+            else { return nil }
+            return ["type": "addDirectories", "directories": folders, "destination": destination]
+        default:
+            return nil
         }
     }
 
@@ -3026,9 +3058,8 @@ enum AgentPermissionScope {
         let place = placement(suggestion["destination"] as? String)
         switch suggestion["type"] as? String {
         case "addRules":
-            let rules = ((suggestion["rules"] as? [[String: Any]]) ?? []).compactMap { rule -> String? in
-                guard let tool = rule["toolName"] as? String else { return nil }
-                guard let content = rule["ruleContent"] as? String, !content.isEmpty else { return tool }
+            let rules = ((suggestion["rules"] as? [[String: String]]) ?? []).compactMap { rule -> String? in
+                guard let tool = rule["toolName"], let content = rule["ruleContent"] else { return nil }
                 return "\(tool)(\(content))"
             }
             guard !rules.isEmpty else { return nil }
@@ -3046,56 +3077,121 @@ enum AgentPermissionScope {
     private static func placement(_ destination: String?) -> String {
         switch destination {
         case "session": String(localized: "for this session")
-        case "userSettings": String(localized: "in every project")
         default: String(localized: "in this project")
         }
     }
 }
 
 /// Commands that destroy work or reach past the project: these take a held
-/// press to allow, and are never offered "don't ask again".
+/// press to allow, and are never offered "don't ask again". Wrappers are
+/// unwrapped and checked inside; anything that runs code it can't see
+/// (eval, a substitution, an unreadable `sh -c`) counts as destructive.
 enum AgentCommandRisk {
     static func isDestructive(_ command: String) -> Bool {
-        let segments = command
-            .replacingOccurrences(of: "&&", with: "\n")
-            .replacingOccurrences(of: "||", with: "\n")
-            .split(whereSeparator: { ";|\n".contains($0) })
-        return segments.contains { segment in
-            var words = segment.split(whereSeparator: \.isWhitespace).map(String.init)
-            while let first = words.first, first.contains("=") || first == "env" || first == "command" { words.removeFirst() }
-            guard let program = words.first.map({ URL(fileURLWithPath: $0).lastPathComponent }) else { return false }
-            let args = Array(words.dropFirst())
-            let flags = args.filter { $0.hasPrefix("-") }
-            func shortFlag(_ letter: Character) -> Bool {
-                flags.contains { !$0.hasPrefix("--") && $0.dropFirst().contains(letter) }
+        isDestructive(command, depth: 0)
+    }
+
+    private static func isDestructive(_ command: String, depth: Int) -> Bool {
+        guard depth < 4 else { return true }
+        // Code that runs before the command is known.
+        if command.contains("$(") || command.contains("`") || command.contains("<(") { return true }
+        var text = command
+        for separator in ["&&", "||", "|&"] { text = text.replacingOccurrences(of: separator, with: "\n") }
+        let segments = text.split(whereSeparator: { ";|&\n".contains($0) })
+        return segments.contains { segmentIsDestructive(String($0), depth: depth) }
+    }
+
+    /// Words of a segment with quotes removed: `"rm" -rf` is still `rm`.
+    /// A quote that never closes makes the whole segment unreadable.
+    private static func words(_ segment: String) -> [String]? {
+        var words: [String] = []
+        var current = ""
+        var quote: Character?
+        var started = false
+        for character in segment {
+            if let open = quote {
+                if character == open { quote = nil } else { current.append(character) }
+            } else if character == "\"" || character == "'" {
+                quote = character
+                started = true
+            } else if character.isWhitespace {
+                if started || !current.isEmpty { words.append(current) }
+                current = ""
+                started = false
+            } else if character == "\\" {
+                continue
+            } else {
+                current.append(character)
+                started = true
             }
-            switch program {
-            case "sudo", "doas", "dd", "shred", "diskutil": return true
-            case "rm":
-                let recursive = shortFlag("r") || shortFlag("R") || flags.contains("--recursive")
-                let force = shortFlag("f") || flags.contains("--force")
-                return recursive && force
-            case "chmod", "chown", "chgrp":
-                return shortFlag("R") || flags.contains("--recursive")
-            case "truncate": return true
-            case "find": return args.contains("-delete") || args.contains("-exec") && args.contains("rm")
-            case "git":
-                guard let sub = args.first(where: { !$0.hasPrefix("-") }) else { return false }
-                switch sub {
-                case "push": return flags.contains { $0 == "-f" || $0 == "--force" || $0.hasPrefix("--force-with-lease") || $0 == "--mirror" || $0 == "--delete" } || args.contains { $0.hasPrefix(":") || $0.hasPrefix("+") }
-                case "reset": return flags.contains("--hard")
-                case "clean": return shortFlag("f") || flags.contains("--force")
-                case "branch": return shortFlag("D")
-                case "checkout", "restore": return args.contains(".") || args.contains("--")
-                default: return false
-                }
-            default:
-                if program.hasPrefix("mkfs") { return true }
-            }
-            let upper = segment.uppercased()
-            return upper.contains("DROP TABLE") || upper.contains("DROP DATABASE")
-                || upper.contains("DROP SCHEMA") || upper.contains("TRUNCATE TABLE")
         }
+        guard quote == nil else { return nil }
+        if started || !current.isEmpty { words.append(current) }
+        return words
+    }
+
+    private static let wrappers: Set<String> = ["env", "command", "builtin", "exec", "time", "nice", "nohup", "caffeinate", "timeout", "gtimeout"]
+    private static let shells: Set<String> = ["sh", "bash", "zsh", "dash", "fish", "ksh"]
+
+    private static func segmentIsDestructive(_ segment: String, depth: Int) -> Bool {
+        guard var words = words(segment) else { return true }
+        // Assignments and wrappers in front of the real program.
+        while let first = words.first {
+            let name = URL(fileURLWithPath: first).lastPathComponent
+            if first.contains("=") && !first.hasPrefix("-") || wrappers.contains(name) {
+                words.removeFirst()
+                // A wrapper's own options and arguments (`nice -n 5`, `timeout 10`).
+                while let next = words.first, next.hasPrefix("-") || Double(next) != nil { words.removeFirst() }
+            } else {
+                break
+            }
+        }
+        guard let first = words.first else { return false }
+        let program = URL(fileURLWithPath: first).lastPathComponent
+        let args = Array(words.dropFirst())
+        let flags = args.filter { $0.hasPrefix("-") }
+        func shortFlag(_ letter: Character) -> Bool {
+            flags.contains { !$0.hasPrefix("--") && $0.dropFirst().contains(letter) }
+        }
+        if shells.contains(program) {
+            // `bash -c "…"` runs the string: check it. A script file can't be read here.
+            guard let index = args.firstIndex(where: { $0.hasPrefix("-") && !$0.hasPrefix("--") && $0.contains("c") }),
+                  index + 1 < args.count
+            else { return !args.isEmpty }
+            return isDestructive(args[index + 1], depth: depth + 1)
+        }
+        switch program {
+        case "eval", "source", ".": return true
+        case "xargs", "parallel":
+            let inner = args.drop { $0.hasPrefix("-") }
+            return inner.isEmpty || isDestructive(inner.joined(separator: " "), depth: depth + 1)
+        case "sudo", "doas", "su", "dd", "shred", "diskutil", "truncate", "srm": return true
+        case "rm":
+            let recursive = shortFlag("r") || shortFlag("R") || flags.contains("--recursive")
+            let force = shortFlag("f") || flags.contains("--force")
+            return recursive && force
+        case "chmod", "chown", "chgrp":
+            return shortFlag("R") || flags.contains("--recursive")
+        case "find":
+            return args.contains("-delete") || args.contains("-exec") || args.contains("-execdir")
+        case "git":
+            guard let sub = args.first(where: { !$0.hasPrefix("-") }) else { return false }
+            switch sub {
+            case "push":
+                return flags.contains { $0 == "-f" || $0 == "--force" || $0.hasPrefix("--force-with-lease") || $0 == "--mirror" || $0 == "--delete" || $0 == "-d" }
+                    || args.contains { $0.hasPrefix(":") || $0.hasPrefix("+") }
+            case "reset": return flags.contains("--hard")
+            case "clean": return shortFlag("f") || flags.contains("--force")
+            case "branch": return shortFlag("D")
+            case "checkout", "restore": return args.contains(".") || args.contains("--")
+            default: return false
+            }
+        default:
+            if program.hasPrefix("mkfs") { return true }
+        }
+        let upper = segment.uppercased()
+        return upper.contains("DROP TABLE") || upper.contains("DROP DATABASE")
+            || upper.contains("DROP SCHEMA") || upper.contains("TRUNCATE TABLE")
     }
 }
 

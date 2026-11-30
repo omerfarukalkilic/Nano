@@ -20892,16 +20892,6 @@
         }
       }
     },
-    "in every project": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "tüm projelerde"
-          }
-        }
-      }
-    },
     "in this project": {
       "localizations": {
         "tr": {

@@ -1238,3 +1238,43 @@ final class AgentAlwaysAllowTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8).split(separator: "\n").count, 2)
     }
 }
+
+final class AgentPermissionHardeningTests: XCTestCase {
+    private func rule(_ tool: String, _ content: String?, destination: String = "localSettings") -> [String: Any] {
+        var rule: [String: Any] = ["toolName": tool]
+        if let content { rule["ruleContent"] = content }
+        return ["type": "addRules", "behavior": "allow", "destination": destination, "rules": [rule]]
+    }
+
+    func testBroadOrRiskyRulesAreDropped() {
+        XCTAssertTrue(AgentPermissionScope.usable([rule("Bash", nil)]).isEmpty, "a bare tool rule allows everything")
+        XCTAssertTrue(AgentPermissionScope.usable([rule("Bash", "*")]).isEmpty)
+        XCTAssertTrue(AgentPermissionScope.usable([rule("Bash", "rm -rf:*")]).isEmpty)
+        XCTAssertTrue(AgentPermissionScope.usable([rule("Bash", "sudo:*")]).isEmpty)
+        XCTAssertTrue(AgentPermissionScope.usable([rule("Bash", "git *")]).isEmpty)
+        XCTAssertTrue(AgentPermissionScope.usable([rule("Bash", "npm test", destination: "userSettings")]).isEmpty)
+        XCTAssertEqual(AgentPermissionScope.usable([rule("Bash", "npm test:*")]).count, 1)
+    }
+
+    func testForwardedRuleIsRebuiltFromCheckedFields() throws {
+        var suggestion = rule("Bash", "npm test")
+        suggestion["extra"] = "smuggled"
+        let rebuilt = try XCTUnwrap(AgentPermissionScope.usable([suggestion]).first)
+        XCTAssertNil(rebuilt["extra"])
+        XCTAssertEqual(Set(rebuilt.keys), ["type", "behavior", "destination", "rules"])
+    }
+
+    func testWrappedDestructiveCommandsAreCaught() {
+        for command in [
+            "bash -c 'rm -rf build'", "sh -c \"git push --force\"", "echo build | xargs rm -rf",
+            "eval \"$CMD\"", "ls $(rm -rf x)", "nohup rm -rf x &", "time sudo ls",
+            "\"rm\" -rf build", "timeout 10 git reset --hard", "ls & rm -rf x", "bash script.sh",
+            "echo 'unterminated",
+        ] {
+            XCTAssertTrue(AgentCommandRisk.isDestructive(command), command)
+        }
+        for command in ["bash -c 'npm test'", "echo a | xargs echo", "nice -n 5 npm run build", "sh"] {
+            XCTAssertFalse(AgentCommandRisk.isDestructive(command), command)
+        }
+    }
+}
