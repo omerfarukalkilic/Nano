@@ -2533,7 +2533,8 @@ struct AgentTurnRuntimeLabel: View {
     private func label(_ text: String?, live: Bool) -> some View {
         if let text {
             HStack(spacing: 3) {
-                Image(systemName: live ? "timer" : "checkmark")
+                // A turn that died on an error didn't complete: no tick.
+                Image(systemName: live ? "timer" : session.stopError != nil ? "xmark" : "checkmark")
                     .font(.system(size: size - 2, weight: .semibold))
                 Text(text)
                     .monospacedDigit()
