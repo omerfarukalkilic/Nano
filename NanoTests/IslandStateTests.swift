@@ -4844,6 +4844,9 @@ final class IslandStateTests: XCTestCase {
         session.isActive = false
         session.finishedAt = now.addingTimeInterval(-240)
         XCTAssertEqual(session.statusWord(now: now), "Done 4m ago")
+        session.stopError = "rate_limit"
+        XCTAssertEqual(session.statusWord(now: now), "Stopped 4m ago", "a turn that died is not done")
+        session.stopError = nil
         session.finishedAt = nil
         XCTAssertEqual(session.statusWord(now: now), "Idle")
 

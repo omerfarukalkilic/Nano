@@ -1195,17 +1195,28 @@ final class IslandViewModel: ObservableObject {
         let provider = session?.provider
             ?? liveState.flatMap { AgentProviderID.fromHook(source: $0.source, providerID: $0.providerID) }
             ?? .claude
-        let request = AgentHookBridge.PendingRequest(
+        let stopError = liveState?.stopError
+        var request = AgentHookBridge.PendingRequest(
             id: "completion:\(sessionID ?? UUID().uuidString):\(Date().timeIntervalSince1970)",
             source: provider.rawValue,
             kind: .completion,
-            title: session?.displayName ?? String(localized: "\(provider.title) session"),
-            detail: String(localized: "Ready for review"),
+            title: stopError == nil
+                ? session?.displayName ?? String(localized: "\(provider.title) session")
+                : AgentStopReason.headline(provider: provider.title),
+            detail: stopError.map { error in
+                AgentStopReason.detail(
+                    error: error,
+                    limitResetsAt: AgentStopReason.limitReset(
+                        in: agentService.snapshots.first { $0.id == provider }?.usage ?? []
+                    )
+                )
+            } ?? String(localized: "Ready for review"),
             options: [],
             sessionID: sessionID,
             receivedAt: Date(),
             projectName: session?.projectName
         )
+        request.stopError = stopError
         routeNotification(.agent(IslandAgentAttention(request)))
     }
 

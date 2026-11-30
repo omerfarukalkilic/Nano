@@ -7,7 +7,7 @@ struct AgentAlertSettingsSections: View {
     let alerts: AgentAlertCenter
 
     /// Usage alerts get their sound with the usage settings themselves.
-    private static let soundEvents: [AgentAlertEvent] = [.approval, .question, .completion]
+    private static let soundEvents: [AgentAlertEvent] = [.approval, .question, .completion, .failure]
 
     var body: some View {
         Group {

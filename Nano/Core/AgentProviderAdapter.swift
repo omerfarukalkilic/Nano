@@ -131,6 +131,9 @@ enum AgentProviderRegistry {
                 .init(event: "PreCompact", timeout: 5),
                 .init(event: "PostCompact", timeout: 5),
                 .init(event: "Stop", timeout: 5),
+                // A turn that ends on an error (rate limit, overload, sign-in)
+                // sends this instead of Stop.
+                .init(event: "StopFailure", timeout: 5),
             ],
             decisionEncoding: .hookSpecificOutput,
             questionTool: "AskUserQuestion"
