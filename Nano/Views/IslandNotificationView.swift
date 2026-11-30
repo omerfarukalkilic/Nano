@@ -1668,7 +1668,8 @@ private struct UpdateNoticeCard: View {
                 if update.pageURL != update.downloadURL {
                     noticeButton(String(localized: "What's New")) { viewModel.openUpdateNotes(update) }
                 }
-                noticeButton(String(localized: "Download"), prominent: true) { viewModel.downloadUpdate() }
+                noticeButton(viewModel.updateChecker.installsInPlace ? String(localized: "Update") : String(localized: "Download"),
+                             prominent: true) { viewModel.downloadUpdate() }
                     .keyboardShortcut(.defaultAction)
             }
         }

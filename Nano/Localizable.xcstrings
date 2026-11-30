@@ -10436,6 +10436,16 @@
         }
       }
     },
+    "Nano downloads it, quits, and opens again. Your settings stay.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nano indirir, kapanır ve yeniden açılır. Ayarların kalır."
+          }
+        }
+      }
+    },
     "Nano has write-only access, which cannot read events. Allow Full Access in Privacy & Security.": {
       "localizations": {
         "tr": {
@@ -17296,6 +17306,56 @@
         }
       }
     },
+    "The download failed: %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İndirme başarısız: %@"
+          }
+        }
+      }
+    },
+    "The download is Nano %@, not %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İndirilen sürüm Nano %1$@, beklenen %2$@"
+          }
+        }
+      }
+    },
+    "The download isn't a zipped Nano app": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İndirilen dosya zip'lenmiş bir Nano uygulaması değil"
+          }
+        }
+      }
+    },
+    "The downloaded app isn't Nano": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İndirilen uygulama Nano değil"
+          }
+        }
+      }
+    },
+    "The downloaded app isn't signed like this one": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İndirilen uygulama bu Nano ile aynı imzaya sahip değil"
+          }
+        }
+      }
+    },
     "The input format could not be converted to 16 kHz mono.": {
       "localizations": {
         "tr": {
@@ -17352,6 +17412,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Son tur %@ sürdü"
+          }
+        }
+      }
+    },
+    "The last update didn't install (%@). Download it instead.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son güncelleme kurulamadı (%@). Elle indirip kur."
           }
         }
       }
@@ -17552,6 +17622,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Metin tek seferde düzenlemek için çok uzun."
+          }
+        }
+      }
+    },
+    "The update couldn't be installed: %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncelleme kurulamadı: %@"
           }
         }
       }
@@ -18642,6 +18722,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Güncellemeler ve üzerinde çalıştıklarım"
+          }
+        }
+      }
+    },
+    "Updating to Nano %@…": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nano %@ sürümüne güncelleniyor…"
           }
         }
       }
@@ -20048,6 +20138,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yüklü sürüm: %@"
+          }
+        }
+      }
+    },
+    "You have %@. Nano installs it and opens again. Your settings stay.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yüklü sürüm: %@. Nano güncellemeyi kurup yeniden açılır. Ayarların kalır."
           }
         }
       }

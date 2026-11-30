@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Security
 import ServiceManagement
 
 /// The running build, for the About card, bug reports, and update checks.
@@ -136,6 +137,11 @@ final class NanoUpdateChecker: ObservableObject {
     }
 
     @Published private(set) var status: Status = .idle
+    /// True from the click on Update until Nano quits for the swap.
+    @Published private(set) var isInstalling = false
+    /// Why the last in-place update didn't happen; the browser download
+    /// was offered instead.
+    @Published private(set) var installError: String?
 
     private let settings: NanoSettings
     private let defaults: UserDefaults
@@ -183,6 +189,9 @@ final class NanoUpdateChecker: ObservableObject {
     /// Checks now if the last automatic check is a day old, then re-evaluates
     /// every few hours for Macs that stay awake for days.
     func start() {
+        if let result = NanoSelfUpdate.takeLastResult(), result != "ok" {
+            installError = String(localized: "The last update didn't install (\(result)). Download it instead.")
+        }
         checkIfDue()
         guard timer == nil else { return }
         let timer = Timer(timeInterval: 6 * 60 * 60, repeats: true) { [weak self] _ in
@@ -223,9 +232,34 @@ final class NanoUpdateChecker: ObservableObject {
         }
     }
 
+    /// A zipped release replaces this app in place when it can; a disk
+    /// image, or an app Nano can't replace, opens in the browser.
+    var installsInPlace: Bool {
+        guard let update = available, installError == nil else { return false }
+        return update.downloadURL.pathExtension.lowercased() == "zip" && NanoSelfUpdate.canReplace()
+    }
+
     func download() {
         guard let update = available, Self.isSecure(update.downloadURL) else { return }
-        NSWorkspace.shared.open(update.downloadURL)
+        guard installsInPlace else {
+            NSWorkspace.shared.open(update.downloadURL)
+            return
+        }
+        guard !isInstalling else { return }
+        isInstalling = true
+        installError = nil
+        let session = session
+        Task { [weak self] in
+            do {
+                try await NanoSelfUpdate.prepare(update, session: session)
+                NSApp.terminate(nil)
+            } catch {
+                guard let self else { return }
+                isInstalling = false
+                installError = error.localizedDescription
+                NSWorkspace.shared.open(update.downloadURL)
+            }
+        }
     }
 
     func openNotes() {
@@ -343,5 +377,205 @@ final class NanoUpdateChecker: ObservableObject {
         } catch {
             return .failure(String(localized: "Couldn't reach GitHub"))
         }
+    }
+}
+
+/// Installs a zipped release over the running app: download it, check that
+/// the app inside is signed the way this one is, and swap it in once Nano
+/// quits. Anything it can't vouch for is left to the browser download.
+enum NanoSelfUpdate {
+    enum Failure: LocalizedError, Equatable {
+        case download(String)
+        case unpack
+        case signature
+        case mismatch(String)
+        case install(String)
+
+        var errorDescription: String? {
+            switch self {
+            case let .download(reason): String(localized: "The download failed: \(reason)")
+            case .unpack: String(localized: "The download isn't a zipped Nano app")
+            case .signature: String(localized: "The downloaded app isn't signed like this one")
+            case let .mismatch(reason): reason
+            case let .install(reason): String(localized: "The update couldn't be installed: \(reason)")
+            }
+        }
+    }
+
+    /// A release asset this size is not Nano.
+    static let maximumDownloadSize = 500 * 1024 * 1024
+
+    /// What the swap script writes for the next launch to read.
+    static var resultFile: URL {
+        cachesFolder.appendingPathComponent("update-result")
+    }
+
+    /// The installed app the swap replaced, kept until the next update.
+    static var backupFolder: URL {
+        cachesFolder.appendingPathComponent("previous", isDirectory: true)
+    }
+
+    private static var cachesFolder: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Nano", isDirectory: true)
+    }
+
+    /// Nano can replace itself only from a folder it may write to, outside
+    /// App Translocation, and when it is signed by a team: an ad-hoc build
+    /// has no identity a download could prove it shares.
+    static func canReplace(_ app: URL = Bundle.main.bundleURL) -> Bool {
+        guard app.pathExtension == "app",
+              !app.path.contains("/AppTranslocation/"),
+              FileManager.default.isWritableFile(atPath: app.deletingLastPathComponent().path)
+        else { return false }
+        return ownRequirement() != nil
+    }
+
+    /// The running app's designated requirement, when it is signed by a team.
+    static func ownRequirement() -> SecRequirement? {
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return nil }
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return nil }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let info = info as? [String: Any],
+              info[kSecCodeInfoTeamIdentifier as String] is String
+        else { return nil }
+        var requirement: SecRequirement?
+        guard SecCodeCopyDesignatedRequirement(staticCode, [], &requirement) == errSecSuccess else { return nil }
+        return requirement
+    }
+
+    /// Downloads, unpacks and checks the update, then starts the swap. The
+    /// caller quits Nano right after; the swap waits for that.
+    static func prepare(
+        _ update: NanoUpdate,
+        session: URLSession = .shared,
+        installedApp: URL = Bundle.main.bundleURL
+    ) async throws {
+        guard let requirement = ownRequirement() else { throw Failure.signature }
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nano-update-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let zip = try await download(update.downloadURL, into: folder, session: session)
+        let app = try unpack(zip, into: folder.appendingPathComponent("app", isDirectory: true))
+        try verify(app, requirement: requirement,
+                   bundleID: Bundle.main.bundleIdentifier ?? "", version: update.version)
+        try startSwap(newApp: app, installedApp: installedApp, waitingFor: getpid(), in: folder)
+    }
+
+    static func download(_ url: URL, into folder: URL, session: URLSession) async throws -> URL {
+        guard NanoUpdateChecker.isSecure(url) else { throw Failure.download("not https") }
+        let downloaded: URL
+        let response: URLResponse
+        do {
+            (downloaded, response) = try await session.download(from: url)
+        } catch {
+            throw Failure.download(error.localizedDescription)
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { throw Failure.download("HTTP \(code)") }
+        let size = (try? FileManager.default.attributesOfItem(atPath: downloaded.path)[.size] as? Int) ?? 0
+        guard size > 0, size <= maximumDownloadSize else { throw Failure.download("unexpected size") }
+        let zip = folder.appendingPathComponent("update.zip")
+        try FileManager.default.moveItem(at: downloaded, to: zip)
+        return zip
+    }
+
+    /// The zip must hold exactly one app at its top level.
+    static func unpack(_ zip: URL, into folder: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let ditto = Process()
+        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        ditto.arguments = ["-x", "-k", zip.path, folder.path]
+        ditto.standardOutput = FileHandle.nullDevice
+        ditto.standardError = FileHandle.nullDevice
+        do {
+            try ditto.run()
+            ditto.waitUntilExit()
+        } catch {
+            throw Failure.unpack
+        }
+        guard ditto.terminationStatus == 0 else { throw Failure.unpack }
+        let items = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let apps = items.filter { $0.hasSuffix(".app") }
+        guard apps.count == 1, items.allSatisfy({ $0 == apps[0] || $0 == "__MACOSX" }) else { throw Failure.unpack }
+        return folder.appendingPathComponent(apps[0], isDirectory: true)
+    }
+
+    /// The new app must satisfy this app's designated requirement (same
+    /// identifier, same signing team), be valid down to its nested code, and
+    /// be the version the feed announced.
+    static func verify(_ app: URL, requirement: SecRequirement, bundleID: String, version: String) throws {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code else {
+            throw Failure.signature
+        }
+        let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode)
+        guard SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess else {
+            throw Failure.signature
+        }
+        let info = Bundle(url: app)?.infoDictionary ?? [:]
+        guard info["CFBundleIdentifier"] as? String == bundleID else {
+            throw Failure.mismatch(String(localized: "The downloaded app isn't Nano"))
+        }
+        let found = info["CFBundleShortVersionString"] as? String ?? ""
+        guard found == version.trimmingCharacters(in: CharacterSet(charactersIn: "vV")) else {
+            throw Failure.mismatch(String(localized: "The download is Nano \(found), not \(version)"))
+        }
+    }
+
+    /// Runs the swap script detached, so it outlives Nano.
+    static func startSwap(newApp: URL, installedApp: URL, waitingFor pid: Int32, in folder: URL, reopen: Bool = true) throws {
+        let script = folder.appendingPathComponent("swap.sh")
+        do {
+            try swapScript.write(to: script, atomically: true, encoding: .utf8)
+            try? FileManager.default.removeItem(at: resultFile)
+            try FileManager.default.createDirectory(at: cachesFolder, withIntermediateDirectories: true)
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = [script.path, String(pid), newApp.path, installedApp.path,
+                                 backupFolder.path, resultFile.path, reopen ? "1" : "0"]
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+        } catch {
+            throw Failure.install(error.localizedDescription)
+        }
+    }
+
+    /// Waits for Nano to quit, moves the installed app aside, moves the new
+    /// one in, and reopens Nano. If the new app can't go in, the old one goes
+    /// back. Gives up without touching anything if Nano doesn't quit.
+    static let swapScript = #"""
+    #!/bin/sh
+    pid=$1 new=$2 dest=$3 backup=$4 result=$5 reopen=$6
+    waited=0
+    while kill -0 "$pid" 2>/dev/null; do
+        sleep 0.2
+        waited=$((waited + 1))
+        if [ "$waited" -ge 150 ]; then printf '%s\n' 'failed: Nano did not quit' > "$result"; exit 1; fi
+    done
+    rm -rf "$backup" && mkdir -p "$backup"
+    old="$backup/$(basename "$dest")"
+    if ! mv "$dest" "$old"; then
+        printf '%s\n' 'failed: could not move the installed app' > "$result"
+    elif ! mv "$new" "$dest"; then
+        mv "$old" "$dest"
+        printf '%s\n' 'failed: could not move the new app in' > "$result"
+    else
+        xattr -dr com.apple.quarantine "$dest" 2>/dev/null
+        printf '%s\n' ok > "$result"
+    fi
+    if [ "$reopen" = 1 ]; then open "$dest"; fi
+    """#
+
+    /// What the last swap reported, read once on the next launch.
+    static func takeLastResult() -> String? {
+        guard let text = try? String(contentsOf: resultFile, encoding: .utf8) else { return nil }
+        try? FileManager.default.removeItem(at: resultFile)
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

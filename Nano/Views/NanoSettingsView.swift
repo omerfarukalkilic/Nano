@@ -2433,12 +2433,29 @@ private struct UpdateAvailableBanner: View {
 
     var body: some View {
         if let update = checker.available {
-            SettingsBanner(
-                title: "Nano \(update.version) is available",
-                detail: "You have \(NanoAppInfo.version). The download opens in your browser.",
-                action: "Download",
-                perform: checker.download
-            )
+            if checker.isInstalling {
+                SettingsBanner(
+                    title: "Updating to Nano \(update.version)…",
+                    detail: "Nano downloads it, quits, and opens again. Your settings stay.",
+                    action: "Update",
+                    perform: {}
+                )
+                .disabled(true)
+            } else if checker.installsInPlace {
+                SettingsBanner(
+                    title: "Nano \(update.version) is available",
+                    detail: "You have \(NanoAppInfo.version). Nano installs it and opens again. Your settings stay.",
+                    action: "Update",
+                    perform: checker.download
+                )
+            } else {
+                SettingsBanner(
+                    title: "Nano \(update.version) is available",
+                    detail: "\(checker.installError ?? String(localized: "You have \(NanoAppInfo.version). The download opens in your browser."))",
+                    action: "Download",
+                    perform: checker.download
+                )
+            }
         }
     }
 }
@@ -2451,9 +2468,10 @@ private struct UpdateStatusRow: View {
             if checker.available != nil {
                 Button("Notes", action: checker.openNotes)
                     .controlSize(.small)
-                Button("Download", action: checker.download)
+                Button(checker.installsInPlace ? LocalizedStringKey("Update") : "Download", action: checker.download)
                     .controlSize(.small)
                     .buttonStyle(.borderedProminent)
+                    .disabled(checker.isInstalling)
             } else {
                 Button("Check Now", action: checker.checkNow)
                     .controlSize(.small)

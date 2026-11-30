@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import XCTest
 import SQLite3
+import Security
 import SwiftUI
 @testable import Nano
 
@@ -5482,5 +5483,123 @@ final class IslandChromeBarRoutingTests: XCTestCase {
         XCTAssertNil(IslandChromeBar.itemIndex(at: -1, count: 1, width: width))
         XCTAssertNil(IslandChromeBar.itemIndex(at: width + 1, count: 1, width: width))
         XCTAssertNil(IslandChromeBar.itemIndex(at: 10, count: 0, width: width))
+    }
+}
+
+final class NanoSelfUpdateTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("nano-self-update-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func requirement(of app: String) throws -> SecRequirement {
+        var code: SecStaticCode?
+        XCTAssertEqual(SecStaticCodeCreateWithPath(URL(fileURLWithPath: app) as CFURL, [], &code), errSecSuccess)
+        var requirement: SecRequirement?
+        XCTAssertEqual(SecCodeCopyDesignatedRequirement(try XCTUnwrap(code), [], &requirement), errSecSuccess)
+        return try XCTUnwrap(requirement)
+    }
+
+    private func info(_ app: String, _ key: String) -> String {
+        Bundle(url: URL(fileURLWithPath: app))?.infoDictionary?[key] as? String ?? ""
+    }
+
+    private func zip(_ items: [String]) throws -> URL {
+        let source = folder.appendingPathComponent("source")
+        for item in items {
+            try FileManager.default.createDirectory(at: source.appendingPathComponent(item), withIntermediateDirectories: true)
+        }
+        let zip = folder.appendingPathComponent("test.zip")
+        let ditto = Process()
+        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        ditto.arguments = ["-c", "-k", source.path, zip.path]
+        try ditto.run()
+        ditto.waitUntilExit()
+        return zip
+    }
+
+    func testUnpackFindsTheOneApp() throws {
+        let app = try NanoSelfUpdate.unpack(try zip(["Nano.app/Contents"]), into: folder.appendingPathComponent("out"))
+        XCTAssertEqual(app.lastPathComponent, "Nano.app")
+    }
+
+    func testUnpackRefusesAZipWithMoreThanTheApp() throws {
+        let zip = try zip(["Nano.app/Contents", "Other.app/Contents"])
+        XCTAssertThrowsError(try NanoSelfUpdate.unpack(zip, into: folder.appendingPathComponent("out"))) {
+            XCTAssertEqual($0 as? NanoSelfUpdate.Failure, .unpack)
+        }
+    }
+
+    func testVerifyAcceptsAnAppSignedLikeThisOne() throws {
+        let app = "/System/Applications/Calculator.app"
+        XCTAssertNoThrow(try NanoSelfUpdate.verify(
+            URL(fileURLWithPath: app), requirement: try requirement(of: app),
+            bundleID: info(app, "CFBundleIdentifier"), version: info(app, "CFBundleShortVersionString")))
+    }
+
+    func testVerifyRefusesAnAppSignedDifferently() throws {
+        let app = "/System/Applications/Calculator.app"
+        XCTAssertThrowsError(try NanoSelfUpdate.verify(
+            URL(fileURLWithPath: app), requirement: try requirement(of: "/System/Applications/TextEdit.app"),
+            bundleID: info(app, "CFBundleIdentifier"), version: info(app, "CFBundleShortVersionString"))) {
+            XCTAssertEqual($0 as? NanoSelfUpdate.Failure, .signature)
+        }
+    }
+
+    func testVerifyRefusesAnotherVersionThanTheFeedAnnounced() throws {
+        let app = "/System/Applications/Calculator.app"
+        XCTAssertThrowsError(try NanoSelfUpdate.verify(
+            URL(fileURLWithPath: app), requirement: try requirement(of: app),
+            bundleID: info(app, "CFBundleIdentifier"), version: "999.0")) {
+            guard case .mismatch = $0 as? NanoSelfUpdate.Failure else { return XCTFail("\($0)") }
+        }
+    }
+
+    /// Runs the swap script the way Nano starts it, minus the reopen.
+    private func swap(new: URL, dest: URL) throws -> (backup: URL, result: String) {
+        let backup = folder.appendingPathComponent("previous")
+        let result = folder.appendingPathComponent("result")
+        let script = folder.appendingPathComponent("swap.sh")
+        try NanoSelfUpdate.swapScript.write(to: script, atomically: true, encoding: .utf8)
+        let gone = Process()
+        gone.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        try gone.run()
+        gone.waitUntilExit()
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = [script.path, String(gone.processIdentifier), new.path, dest.path, backup.path, result.path, "0"]
+        try process.run()
+        process.waitUntilExit()
+        return (backup, try String(contentsOf: result, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private func app(_ name: String, marker: String) throws -> URL {
+        let app = folder.appendingPathComponent(name).appendingPathComponent("Nano.app")
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        try marker.write(to: app.appendingPathComponent("marker"), atomically: true, encoding: .utf8)
+        return app
+    }
+
+    func testSwapPutsTheNewAppInAndKeepsTheOld() throws {
+        let installed = try app("Applications", marker: "old")
+        let new = try app("download", marker: "new")
+        let (backup, result) = try swap(new: new, dest: installed)
+        XCTAssertEqual(result, "ok")
+        XCTAssertEqual(try String(contentsOf: installed.appendingPathComponent("marker"), encoding: .utf8), "new")
+        XCTAssertEqual(try String(contentsOf: backup.appendingPathComponent("Nano.app/marker"), encoding: .utf8), "old")
+    }
+
+    func testSwapPutsTheOldAppBackWhenTheNewOneCantGoIn() throws {
+        let installed = try app("Applications", marker: "old")
+        let missing = folder.appendingPathComponent("download/Nano.app")
+        let (_, result) = try swap(new: missing, dest: installed)
+        XCTAssertTrue(result.hasPrefix("failed"), result)
+        XCTAssertEqual(try String(contentsOf: installed.appendingPathComponent("marker"), encoding: .utf8), "old")
     }
 }
