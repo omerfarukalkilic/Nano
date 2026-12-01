@@ -154,25 +154,46 @@ struct AgentModuleView: View {
     /// The title gets its own line: fixed to one line at its natural width, a
     /// long prompt-derived title pushed the whole panel past the island edge.
     private func detailHeader(_ session: AgentSession) -> some View {
-        return VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 5) {
+            // State, where, and how long this turn ran on one grey line. The
+            // session's age was here; a resumed session read as months old.
             HStack(spacing: 6) {
-                AgentSessionStatusLabel(session: session, size: 11.5)
+                AgentSessionStatusLabel(session: session, size: 11)
+                HStack(spacing: 6) {
+                    if let project = session.project {
+                        Text(project.isWorktree ? "\u{00B7} \(project.name) \u{00B7} worktree" : "\u{00B7} \(project.name)")
+                            .lineLimit(1)
+                            .help(session.workingDirectory ?? project.name)
+                    }
+                    if let branch = session.gitBranch {
+                        Label(branch, systemImage: "arrow.triangle.branch")
+                            .lineLimit(1)
+                            .layoutPriority(-1)
+                    }
+                    AgentTurnRuntimeLabel(session: session, size: 11)
+                }
+                .labelStyle(NanoCompactLabelStyle())
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.45))
                 Spacer(minLength: 8)
-                AgentBrandMark(provider: session.provider, size: 12)
+                AgentBrandMark(provider: session.provider, size: 11)
                 if let model = session.model {
-                    AgentModelName(raw: model, markSize: 11.5)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.6))
+                    AgentModelName(raw: model, markSize: 11)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
                         .lineLimit(1)
+                }
+                if let fraction = session.contextFraction {
+                    contextGauge(fraction)
+                        .font(.system(size: 11))
                 }
             }
 
             Text(session.displayName)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.95))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
                 .contextMenu { nameMenu(session) }
 
             if let parent = sessions.parentSession(of: session) {
@@ -186,42 +207,13 @@ struct AgentModuleView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 7.5, weight: .bold))
                     }
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Self.subagentsTint)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.nanoPress)
                 .help("Open the session that started this one")
             }
-
-            HStack(spacing: 10) {
-                if let project = session.project {
-                    HStack(spacing: 4) {
-                        Text(project.name)
-                            .foregroundStyle(.white.opacity(0.7))
-                        if project.isWorktree {
-                            Text("\u{00B7} worktree")
-                        }
-                    }
-                    .lineLimit(1)
-                    .help(session.workingDirectory ?? project.name)
-                }
-                if let branch = session.gitBranch {
-                    Label(branch, systemImage: "arrow.triangle.branch")
-                        .lineLimit(1)
-                }
-                if let started = session.startedAt {
-                    Label(Self.elapsed(since: started), systemImage: "clock")
-                        .monospacedDigit()
-                }
-                Spacer(minLength: 0)
-                if let fraction = session.contextFraction {
-                    contextGauge(fraction)
-                }
-            }
-            .labelStyle(NanoCompactLabelStyle())
-            .font(.system(size: 11))
-            .foregroundStyle(.white.opacity(0.45))
         }
     }
 
@@ -504,15 +496,15 @@ struct AgentModuleView: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .medium))
                 Text(label)
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .medium))
             }
-            .foregroundStyle(.white.opacity(0.8))
-            .padding(.horizontal, 11)
-            .frame(height: 28)
-            .background(.white.opacity(0.07), in: Capsule())
-            .contentShape(Capsule())
+            .foregroundStyle(.white.opacity(0.6))
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .contentShape(Rectangle())
+            .nanoHoverCapsule()
         }
         .buttonStyle(.nanoPress)
     }
@@ -1007,20 +999,6 @@ struct AgentModuleView: View {
         if seconds < 3600 { return "\(seconds / 60)m" }
         if seconds < 86_400 { return "\(seconds / 3600)h" }
         return "\(seconds / 86_400)d"
-    }
-
-    /// "2h 14m", and days once an hour count stops being readable. A session
-    /// resumed over several days was rendering as "143h 36m".
-    private static func elapsed(since start: Date) -> String {
-        let seconds = Int(Date().timeIntervalSince(start))
-        guard seconds > 0 else { return String(localized: "just started") }
-        let days = seconds / 86_400
-        let hours = (seconds % 86_400) / 3600
-        let minutes = (seconds % 3600) / 60
-        if days > 0 { return "\(days)d \(hours)h" }
-        if hours > 0 { return "\(hours)h \(minutes)m" }
-        if minutes > 0 { return "\(minutes)m" }
-        return "\(seconds)s"
     }
 
     // MARK: - Pending agent requests
@@ -2325,12 +2303,12 @@ struct AgentSessionRow: View {
         return HStack(alignment: .top, spacing: size(10, 8)) {
             // No enclosing circle: the brand marks already read as badges, and
             // ringing them just added a second shape at every row's left edge.
-            AgentBrandMark(provider: session.provider, size: size(29, 22))
+            AgentBrandMark(provider: session.provider, size: size(18, 22))
                 .opacity(session.isActive || waiting ? 1 : 0.5)
-                .frame(width: size(33, 25), height: size(33, 25))
+                .frame(width: size(22, 25), height: size(22, 25))
 
             VStack(alignment: .leading, spacing: size(3, 2)) {
-                AgentSessionTitleLabel(title: session.displayName, size: size(15, 12.5))
+                AgentSessionTitleLabel(title: session.displayName, size: size(13, 12.5))
 
                 if let parentTitle = session.parentTitle {
                     HStack(spacing: 4) {
@@ -2345,7 +2323,7 @@ struct AgentSessionRow: View {
                 }
 
                 HStack(spacing: 6) {
-                    AgentSessionStatusLabel(session: session, size: size(12, 10.5))
+                    AgentSessionStatusLabel(session: session, size: size(11, 10.5))
                     if session.subagentCount > 0 {
                         AgentSubagentCountChip(
                             working: session.subagentsWorking,
@@ -2360,7 +2338,7 @@ struct AgentSessionRow: View {
                         TimelineView(.periodic(from: note.at, by: AgentSession.decisionNoteLifetime)) { context in
                             if context.date.timeIntervalSince(note.at) < AgentSession.decisionNoteLifetime {
                                 Text(note.allowed ? String(localized: "\u{00B7} allowed from Nano") : String(localized: "\u{00B7} denied from Nano"))
-                                    .font(.system(size: size(12, 10.5), weight: .medium))
+                                    .font(.system(size: size(11, 10.5), weight: .medium))
                                     .foregroundStyle(AgentDecisionReceipt.tint(note.allowed ? .allowed : .denied).opacity(0.9))
                                     .lineLimit(1)
                                     .fixedSize()
@@ -2372,34 +2350,25 @@ struct AgentSessionRow: View {
                     // out of room the activity goes first, then the branch.
                     if let project = session.project {
                         Text("\u{00B7} \(project.name)")
-                            .font(.system(size: size(12, 10.5), weight: .medium))
-                            .foregroundStyle(.white.opacity(0.72))
+                            .font(.system(size: size(11, 10.5)))
+                            .foregroundStyle(.white.opacity(0.5))
                             .lineLimit(1)
                             .help(session.workingDirectory ?? project.name)
                     }
                     if let branch = session.gitBranch {
                         Label(branch, systemImage: "arrow.triangle.branch")
-                            .font(.system(size: size(11.5, 10)))
+                            .font(.system(size: size(11, 10)))
                             .foregroundStyle(.white.opacity(0.3))
                             .lineLimit(1)
                             .layoutPriority(-1)
                     }
                     if let detail = session.statusDetail() {
                         Text("\u{00B7} \(detail)")
-                            .font(.system(size: size(12, 10.5)))
-                            .foregroundStyle(.white.opacity(0.5))
+                            .font(.system(size: size(11, 10.5)))
+                            .foregroundStyle(.white.opacity(0.4))
                             .lineLimit(1)
                             .layoutPriority(-2)
                     }
-                }
-
-                // Your last prompt, on its own dimmer line so it does not
-                // compete with the title.
-                if !compact, let prompt = session.lastUserPrompt, prompt != session.displayName {
-                    Text(prompt)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.36))
-                        .lineLimit(1)
                 }
 
                 // Plan progress, only while it is moving.
@@ -2423,7 +2392,9 @@ struct AgentSessionRow: View {
 
             if showsDetails {
                 VStack(alignment: .trailing, spacing: size(3, 2)) {
-                    if let model = session.model {
+                    // The model is named in the session's detail; the row
+                    // keeps it for a widget, where the detail is a click away.
+                    if compact, let model = session.model {
                         AgentModelName(raw: model, markSize: size(12, 10.5))
                             .font(.system(size: size(12, 10.5), weight: .medium))
                             .foregroundStyle(.white.opacity(0.6))
@@ -2443,7 +2414,7 @@ struct AgentSessionRow: View {
                             }
                             .frame(width: size(11, 9), height: size(11, 9))
                             Text("\(Int(fraction * 100))%")
-                                .font(.system(size: size(12, 10.5)))
+                                .font(.system(size: size(11, 10.5)))
                                 .foregroundStyle(fraction >= AgentSession.contextWarningFraction ? AgentModuleView.contextTint(fraction) : .white.opacity(0.5))
                                 .monospacedDigit()
                                 .contentTransition(.numericText(value: fraction))
@@ -2451,12 +2422,12 @@ struct AgentSessionRow: View {
                         }
                         .help("How full the model's context window is")
                     }
-                    AgentTurnRuntimeLabel(session: session, size: size(11.5, 10))
+                    AgentTurnRuntimeLabel(session: session, size: size(11, 10))
                 }
             }
         }
         .padding(.horizontal, size(8, 6))
-        .padding(.vertical, size(7, 5))
+        .padding(.vertical, size(6, 5))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             waiting ? Color.orange.opacity(0.08) : .clear,
@@ -2888,17 +2859,9 @@ struct AgentUsagePill: View {
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        AgentBrandMark(provider: snapshot.id, size: 20)
-
-                        // What the quota beside it is a quota of. Only the
-                        // providers whose usage API reports a plan have one.
-                        if let plan {
-                            Text(plan)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.5))
-                                .lineLimit(1)
-                                .fixedSize()
-                        }
+                        // The plan is named on hover; the strip keeps to
+                        // the limits.
+                        AgentBrandMark(provider: snapshot.id, size: 14)
 
                         if snapshot.usage.isEmpty {
                             Text(snapshot.usageMessage ?? String(localized: "Usage unavailable"))
@@ -2908,7 +2871,7 @@ struct AgentUsagePill: View {
                         }
 
                         ForEach(Array(Self.ordered(snapshot.usage).prefix(3).enumerated()), id: \.element.id) { position, usage in
-                            if position > 0 || plan != nil {
+                            if position > 0 {
                                 Text("·")
                                     .font(.system(size: 12))
                                     .foregroundStyle(.white.opacity(0.25))

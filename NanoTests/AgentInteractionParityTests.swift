@@ -1332,3 +1332,26 @@ final class AgentQuestionOptionDetailTests: XCTestCase {
         XCTAssertNil(AgentHookBridge.optionDescription("Missing", in: [:]))
     }
 }
+
+final class AgentUsageRefreshTests: XCTestCase {
+    func testRefreshKeepsTheLastUsageUntilTheFetchLands() {
+        let window = NanoUsageWindow(id: "claude.5h", label: "5h", usedPercent: 7,
+                                     resetsAt: nil, resetAfterSeconds: nil)
+        let previous = [AgentProviderSnapshot(id: .claude, isConfigured: true, isActive: false,
+                                              projectName: nil, lastActivityAt: nil,
+                                              usage: [window], usageMessage: nil, hasQuota: true,
+                                              planName: "Max")]
+        let scanned = [AgentProviderSnapshot(id: .claude, isConfigured: true, isActive: true,
+                                             projectName: "Nano", lastActivityAt: nil,
+                                             usage: [], usageMessage: "Usage not refreshed yet")]
+        let kept = AgentStatusService.keepingUsage(scanned, from: previous)
+        XCTAssertEqual(kept.first?.usage, [window])
+        XCTAssertNil(kept.first?.usageMessage)
+        XCTAssertEqual(kept.first?.planName, "Max")
+        XCTAssertEqual(kept.first?.isActive, true)
+        XCTAssertEqual(kept.first?.projectName, "Nano")
+        // First launch has nothing to keep, so the scan's message stands.
+        XCTAssertEqual(AgentStatusService.keepingUsage(scanned, from: []).first?.usageMessage,
+                       "Usage not refreshed yet")
+    }
+}

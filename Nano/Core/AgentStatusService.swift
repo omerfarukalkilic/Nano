@@ -492,7 +492,9 @@ final class AgentStatusService: ObservableObject {
             // and instant; usage is two network calls with 20s timeouts, and
             // holding the provider rows hostage to them left the island with
             // nothing to show for the first several seconds.
-            snapshots = localScans.map(\.snapshot).sorted {
+            // Until the fetch lands, a provider keeps the numbers it had. A
+            // blank scan here flashed "not refreshed yet" on every refresh.
+            snapshots = Self.keepingUsage(localScans.map(\.snapshot), from: snapshots).sorted {
                 guard $0.isActive == $1.isActive else { return $0.isActive && !$1.isActive }
                 return AgentProviderID.allCases.firstIndex(of: $0.id)!
                     < AgentProviderID.allCases.firstIndex(of: $1.id)!
@@ -542,6 +544,29 @@ final class AgentStatusService: ObservableObject {
             activityDidChange?(snapshots.contains(where: \.isActive))
             lastRefreshedAt = Date()
             usageDidRefresh?()
+        }
+    }
+
+    /// The fresh scan, with each provider's last known usage carried over.
+    nonisolated static func keepingUsage(
+        _ scanned: [AgentProviderSnapshot],
+        from previous: [AgentProviderSnapshot]
+    ) -> [AgentProviderSnapshot] {
+        scanned.map { snapshot in
+            guard let old = previous.first(where: { $0.id == snapshot.id }), !old.usage.isEmpty
+            else { return snapshot }
+            return AgentProviderSnapshot(
+                id: snapshot.id,
+                isConfigured: snapshot.isConfigured,
+                isActive: snapshot.isActive,
+                projectName: snapshot.projectName,
+                lastActivityAt: snapshot.lastActivityAt,
+                usage: old.usage,
+                usageMessage: old.usageMessage,
+                hasQuota: old.hasQuota,
+                planName: old.planName,
+                activityDetail: snapshot.activityDetail
+            )
         }
     }
 
