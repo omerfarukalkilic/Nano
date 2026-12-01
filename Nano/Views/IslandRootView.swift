@@ -115,6 +115,10 @@ struct IslandRootView: View {
                     .padding(.horizontal, settings.placement == .attached ? notchFlare : 0)
                     .id(content)
                         .transition(.opacity)
+                } else if viewModel.restsAtNotch {
+                    // The island is the notch: nothing fits beside the camera.
+                    // A working agent is the outline drawn over it below.
+                    Color.clear
                 } else {
                     CompactIslandView(
                         settings: settings,
@@ -135,6 +139,15 @@ struct IslandRootView: View {
         .overlay {
             // One persistent outline follows the container through every phase.
             islandShape.stroke(islandBorderColor, lineWidth: 0.8)
+            if let provider = viewModel.restingWorkProvider {
+                RestingWorkOutline(
+                    shape: NanoNotchShape(bottomRadius: cornerRadius, flare: notchFlare, closesTop: false),
+                    tint: provider.accentColor,
+                    animates: !reduceMotion && viewModel.motionBudget != .hidden
+                )
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
             if settings.isEnabled(.voiceDictation) {
                 VoiceDictationCancelOutline(
                     controller: viewModel.voiceDictation,
@@ -415,6 +428,42 @@ struct CompactAgentActivitySummary: Equatable {
             providers: providers,
             totalSessions: providers.reduce(0) { $0 + $1.sessionCount }
         )
+    }
+}
+
+/// The sides and bottom of the notch-sized island, traced while an agent
+/// works: a dim outline with a bright stretch running around it. The top is
+/// the screen edge, so the path is left open there.
+private struct RestingWorkOutline: View {
+    let shape: NanoNotchShape
+    let tint: Color
+    let animates: Bool
+    @State private var run = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            // Close enough to the path's length for the dash to loop evenly.
+            let length = proxy.size.width + proxy.size.height * 2
+            ZStack {
+                shape.stroke(tint.opacity(0.3), lineWidth: 1.5)
+                shape.stroke(
+                    tint,
+                    style: StrokeStyle(
+                        lineWidth: 2,
+                        lineCap: .round,
+                        dash: [length * 0.22, length * 0.78],
+                        dashPhase: run ? -length : 0
+                    )
+                )
+                .opacity(animates ? 1 : 0)
+            }
+        }
+        .padding([.horizontal, .bottom], 1)
+        .onAppear {
+            guard animates else { return }
+            withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) { run = true }
+        }
+        .accessibilityLabel(String(localized: "Agent working"))
     }
 }
 

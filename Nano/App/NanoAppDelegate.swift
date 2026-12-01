@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @MainActor
@@ -61,6 +62,7 @@ final class NanoAppDelegate: NSObject, NSApplicationDelegate {
 
     private var islandController: IslandPanelController?
     private var statusItem: NSStatusItem?
+    private var menuBarIconObserver: AnyCancellable?
     private var settingsWindow: NSWindow?
     private var onboardingStage: OnboardingStage?
     private var monitoringStarted = false
@@ -134,7 +136,9 @@ final class NanoAppDelegate: NSObject, NSApplicationDelegate {
         )
         applyDockIcon()
         islandController?.show()
-        configureStatusItem()
+        menuBarIconObserver = settings.$showsMenuBarIcon
+            .removeDuplicates()
+            .sink { [weak self] shows in self?.syncStatusItem(shows) }
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             viewModel.updateChecker.start()
         }
@@ -255,6 +259,23 @@ final class NanoAppDelegate: NSObject, NSApplicationDelegate {
         icon.size = NSSize(width: 128, height: 128)
         NSApp.applicationIconImage = icon
         NSApp.dockTile.display()
+    }
+
+    private func syncStatusItem(_ shows: Bool) {
+        if shows, statusItem == nil {
+            configureStatusItem()
+        } else if !shows, let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+    }
+
+    /// Opening Nano again from Finder or Spotlight opens Settings, the way
+    /// back in when there is no menu bar icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !isDuplicateInstance, onboardingStage == nil else { return false }
+        openSettings()
+        return false
     }
 
     private func configureStatusItem() {

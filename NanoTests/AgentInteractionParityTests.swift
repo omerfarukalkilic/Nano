@@ -1355,3 +1355,28 @@ final class AgentUsageRefreshTests: XCTestCase {
                        "Usage not refreshed yet")
     }
 }
+
+@MainActor
+final class NanoRestingIslandTests: XCTestCase {
+    func testRestingIslandIsTheNotchPlusItsFlare() {
+        XCTAssertEqual(IslandViewModel.notchRestingSize(notchWidth: 185, notchHeight: 32, attached: true),
+                       CGSize(width: 205, height: 32))
+        XCTAssertEqual(IslandViewModel.notchRestingSize(notchWidth: 185, notchHeight: 32, attached: false),
+                       CGSize(width: 185, height: 32))
+    }
+
+    func testMenuBarIconIsOffUntilTurnedOn() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "menubar-\(UUID().uuidString)"))
+        XCTAssertFalse(NanoSettings(defaults: defaults).showsMenuBarIcon)
+        defaults.set(true, forKey: "app.showsMenuBarIcon")
+        XCTAssertTrue(NanoSettings(defaults: defaults).showsMenuBarIcon)
+    }
+}
+
+final class NanoRestingWorkSizeTests: XCTestCase {
+    @MainActor
+    func testWorkingIslandClearsTheNotchForItsOutline() {
+        XCTAssertEqual(IslandViewModel.notchRestingSize(notchWidth: 185, notchHeight: 32, attached: true, working: true),
+                       CGSize(width: 211, height: 35))
+    }
+}

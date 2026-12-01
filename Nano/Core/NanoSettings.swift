@@ -324,6 +324,7 @@ final class NanoSettings: ObservableObject {
     private enum Key {
         static let placement = "island.placement"
         static let clickToOpen = "island.clickToOpen"
+        static let showsMenuBarIcon = "app.showsMenuBarIcon"
         static let autoHide = "island.autoHide"
         static let appearance = "island.appearance"
         static let followActiveDisplay = "display.followActive"
@@ -431,6 +432,12 @@ final class NanoSettings: ObservableObject {
     /// Off by default: hovering the drawn notch or island opens it.
     @Published var clickToOpen: Bool {
         didSet { defaults.set(clickToOpen, forKey: Key.clickToOpen) }
+    }
+
+    /// The Nano mark in the menu bar. Off by default: the island and its
+    /// chrome already open Settings, and Settings has Quit.
+    @Published var showsMenuBarIcon: Bool {
+        didSet { defaults.set(showsMenuBarIcon, forKey: Key.showsMenuBarIcon) }
     }
 
     /// When true, the closed island hides while it has nothing live to show
@@ -1020,6 +1027,7 @@ final class NanoSettings: ObservableObject {
             .flatMap(IslandPlacement.init(rawValue:))
             ?? (hasNotch ? .attached : .floating)
         clickToOpen = defaults.bool(forKey: Key.clickToOpen)
+        showsMenuBarIcon = defaults.bool(forKey: Key.showsMenuBarIcon)
         autoHide = defaults.bool(forKey: Key.autoHide)
         appearance = defaults.string(forKey: Key.appearance)
             .flatMap(IslandAppearance.init(rawValue:))
