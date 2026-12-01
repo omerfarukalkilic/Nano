@@ -154,25 +154,46 @@ struct AgentModuleView: View {
     /// The title gets its own line: fixed to one line at its natural width, a
     /// long prompt-derived title pushed the whole panel past the island edge.
     private func detailHeader(_ session: AgentSession) -> some View {
-        return VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 5) {
+            // State, where, and how long this turn ran on one grey line. The
+            // session's age was here; a resumed session read as months old.
             HStack(spacing: 6) {
-                AgentSessionStatusLabel(session: session, size: 11.5)
+                AgentSessionStatusLabel(session: session, size: 11)
+                HStack(spacing: 6) {
+                    if let project = session.project {
+                        Text(project.isWorktree ? "\u{00B7} \(project.name) \u{00B7} worktree" : "\u{00B7} \(project.name)")
+                            .lineLimit(1)
+                            .help(session.workingDirectory ?? project.name)
+                    }
+                    if let branch = session.gitBranch {
+                        Label(branch, systemImage: "arrow.triangle.branch")
+                            .lineLimit(1)
+                            .layoutPriority(-1)
+                    }
+                    AgentTurnRuntimeLabel(session: session, size: 11)
+                }
+                .labelStyle(NanoCompactLabelStyle())
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.45))
                 Spacer(minLength: 8)
-                AgentBrandMark(provider: session.provider, size: 12)
+                AgentBrandMark(provider: session.provider, size: 11)
                 if let model = session.model {
-                    AgentModelName(raw: model, markSize: 11.5)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.6))
+                    AgentModelName(raw: model, markSize: 11)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
                         .lineLimit(1)
+                }
+                if let fraction = session.contextFraction {
+                    contextGauge(fraction)
+                        .font(.system(size: 11))
                 }
             }
 
             Text(session.displayName)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.95))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
                 .contextMenu { nameMenu(session) }
 
             if let parent = sessions.parentSession(of: session) {
@@ -186,42 +207,13 @@ struct AgentModuleView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 7.5, weight: .bold))
                     }
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Self.subagentsTint)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.nanoPress)
                 .help("Open the session that started this one")
             }
-
-            HStack(spacing: 10) {
-                if let project = session.project {
-                    HStack(spacing: 4) {
-                        Text(project.name)
-                            .foregroundStyle(.white.opacity(0.7))
-                        if project.isWorktree {
-                            Text("\u{00B7} worktree")
-                        }
-                    }
-                    .lineLimit(1)
-                    .help(session.workingDirectory ?? project.name)
-                }
-                if let branch = session.gitBranch {
-                    Label(branch, systemImage: "arrow.triangle.branch")
-                        .lineLimit(1)
-                }
-                if let started = session.startedAt {
-                    Label(Self.elapsed(since: started), systemImage: "clock")
-                        .monospacedDigit()
-                }
-                Spacer(minLength: 0)
-                if let fraction = session.contextFraction {
-                    contextGauge(fraction)
-                }
-            }
-            .labelStyle(NanoCompactLabelStyle())
-            .font(.system(size: 11))
-            .foregroundStyle(.white.opacity(0.45))
         }
     }
 
@@ -504,15 +496,15 @@ struct AgentModuleView: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .medium))
                 Text(label)
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .medium))
             }
-            .foregroundStyle(.white.opacity(0.8))
-            .padding(.horizontal, 11)
-            .frame(height: 28)
-            .background(.white.opacity(0.07), in: Capsule())
-            .contentShape(Capsule())
+            .foregroundStyle(.white.opacity(0.6))
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .contentShape(Rectangle())
+            .nanoHoverCapsule()
         }
         .buttonStyle(.nanoPress)
     }
@@ -1007,20 +999,6 @@ struct AgentModuleView: View {
         if seconds < 3600 { return "\(seconds / 60)m" }
         if seconds < 86_400 { return "\(seconds / 3600)h" }
         return "\(seconds / 86_400)d"
-    }
-
-    /// "2h 14m", and days once an hour count stops being readable. A session
-    /// resumed over several days was rendering as "143h 36m".
-    private static func elapsed(since start: Date) -> String {
-        let seconds = Int(Date().timeIntervalSince(start))
-        guard seconds > 0 else { return String(localized: "just started") }
-        let days = seconds / 86_400
-        let hours = (seconds % 86_400) / 3600
-        let minutes = (seconds % 3600) / 60
-        if days > 0 { return "\(days)d \(hours)h" }
-        if hours > 0 { return "\(hours)h \(minutes)m" }
-        if minutes > 0 { return "\(minutes)m" }
-        return "\(seconds)s"
     }
 
     // MARK: - Pending agent requests

@@ -279,8 +279,11 @@ struct IslandRootView: View {
         return false
     }
 
+    /// The open panel and an agent card are read, not glanced at, so both
+    /// sit on solid black. The closed island keeps the chosen look.
     private var showsAgentCard: Bool {
-        viewModel.phase == .transientHUD && Self.isAgentCard(viewModel.notificationCenter.current)
+        viewModel.phase.showsDashboard
+            || (viewModel.phase == .transientHUD && Self.isAgentCard(viewModel.notificationCenter.current))
     }
 
     private func chromeSurface(cornerRadius: CGFloat, solid: Bool = false) -> some View {
