@@ -116,14 +116,9 @@ struct IslandRootView: View {
                     .id(content)
                         .transition(.opacity)
                 } else if viewModel.restsAtNotch {
-                    // The island is the notch: nothing fits beside the camera,
-                    // so a working agent is a line along the bottom edge.
-                    if let provider = viewModel.restingWorkProvider {
-                        RestingWorkLine(tint: provider.accentColor, animates: !reduceMotion && viewModel.motionBudget != .hidden)
-                            .padding(.horizontal, (settings.placement == .attached ? notchFlare : 0) + 12)
-                            .frame(maxHeight: .infinity, alignment: .bottom)
-                            .transition(.opacity)
-                    }
+                    // The island is the notch: nothing fits beside the camera.
+                    // A working agent is the outline drawn over it below.
+                    Color.clear
                 } else {
                     CompactIslandView(
                         settings: settings,
@@ -144,6 +139,15 @@ struct IslandRootView: View {
         .overlay {
             // One persistent outline follows the container through every phase.
             islandShape.stroke(islandBorderColor, lineWidth: 0.8)
+            if let provider = viewModel.restingWorkProvider {
+                RestingWorkOutline(
+                    shape: NanoNotchShape(bottomRadius: cornerRadius, flare: notchFlare, closesTop: false),
+                    tint: provider.accentColor,
+                    animates: !reduceMotion && viewModel.motionBudget != .hidden
+                )
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
             if settings.isEnabled(.voiceDictation) {
                 VoiceDictationCancelOutline(
                     controller: viewModel.voiceDictation,
@@ -427,32 +431,37 @@ struct CompactAgentActivitySummary: Equatable {
     }
 }
 
-/// A 2pt line at the bottom of the notch-sized island while an agent works:
-/// a dim track with a brighter stretch drifting across it.
-private struct RestingWorkLine: View {
+/// The sides and bottom of the notch-sized island, traced while an agent
+/// works: a dim outline with a bright stretch running around it. The top is
+/// the screen edge, so the path is left open there.
+private struct RestingWorkOutline: View {
+    let shape: NanoNotchShape
     let tint: Color
     let animates: Bool
-    @State private var drift = false
+    @State private var run = false
 
     var body: some View {
         GeometryReader { proxy in
-            let width = proxy.size.width
-            Capsule()
-                .fill(tint.opacity(0.35))
-                .overlay(alignment: .leading) {
-                    Capsule()
-                        .fill(LinearGradient(colors: [tint.opacity(0), tint, tint.opacity(0)],
-                                             startPoint: .leading, endPoint: .trailing))
-                        .frame(width: width * 0.4)
-                        .offset(x: drift ? width : -width * 0.4)
-                }
-                .clipShape(Capsule())
+            // Close enough to the path's length for the dash to loop evenly.
+            let length = proxy.size.width + proxy.size.height * 2
+            ZStack {
+                shape.stroke(tint.opacity(0.3), lineWidth: 1.5)
+                shape.stroke(
+                    tint,
+                    style: StrokeStyle(
+                        lineWidth: 2,
+                        lineCap: .round,
+                        dash: [length * 0.22, length * 0.78],
+                        dashPhase: run ? -length : 0
+                    )
+                )
+                .opacity(animates ? 1 : 0)
+            }
         }
-        .frame(height: 2)
-        .padding(.bottom, 1)
+        .padding([.horizontal, .bottom], 1)
         .onAppear {
             guard animates else { return }
-            withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) { drift = true }
+            withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) { run = true }
         }
         .accessibilityLabel(String(localized: "Agent working"))
     }

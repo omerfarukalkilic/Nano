@@ -471,7 +471,8 @@ final class IslandViewModel: ObservableObject {
                 return Self.notchRestingSize(
                     notchWidth: notchWidth,
                     notchHeight: notchHeight,
-                    attached: settings.placement == .attached
+                    attached: settings.placement == .attached,
+                    working: restingWorkProvider != nil
                 )
             }
             // Mini never widens by itself, not even to name a new song.
@@ -735,9 +736,17 @@ final class IslandViewModel: ObservableObject {
 
     /// The notch's own outline, plus the flare an attached island draws at
     /// its top corners so it still meets the menu bar.
-    static func notchRestingSize(notchWidth: CGFloat, notchHeight: CGFloat, attached: Bool) -> CGSize {
-        CGSize(width: notchWidth + (attached ? 2 * IslandHitGeometry.notchFlare(expanded: false) : 0), height: notchHeight)
+    /// While an agent works it stands `workingMargin` clear of the camera
+    /// housing on the sides and below, room for the outline to be seen.
+    static func notchRestingSize(notchWidth: CGFloat, notchHeight: CGFloat, attached: Bool, working: Bool = false) -> CGSize {
+        let margin = working ? workingMargin : 0
+        return CGSize(
+            width: notchWidth + margin * 2 + (attached ? 2 * IslandHitGeometry.notchFlare(expanded: false) : 0),
+            height: notchHeight + margin
+        )
     }
+
+    static let workingMargin: CGFloat = 3
 
     /// Whether the closed island shows something live: a dictation, a timer,
     /// working agents, an agent waiting for an answer, or music. Auto-hide
