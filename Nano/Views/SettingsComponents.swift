@@ -521,6 +521,8 @@ struct SettingsSearchItem: Identifiable, Hashable {
             .localized("Hide in full screen", "Hide the island while a video or app is full screen", .general, anchor: "open.fullScreen"),
             .localized("Automatically hide the island", "Hide the island while nothing is happening", .general, anchor: "open.autoHide"),
             .localized("Open at login", "Start Nano when you log in", .general, anchor: "open.login"),
+            .localized("Show in the menu bar", "The Nano icon in the menu bar", .general, anchor: "open.menuBar"),
+            .localized("Quit Nano", "Stop the island until you open Nano again", .general, anchor: "app.quit"),
             .localized("Check for updates", "Update checks and the latest version", .privacy, anchor: "updates.check"),
             .localized("Report a bug", "Send feedback or request a feature on GitHub", .privacy, anchor: "feedback.bug"),
             .localized("Replay setup", "Walk through features and add-ons again", .general, anchor: "setup.replay"),

@@ -467,6 +467,13 @@ final class IslandViewModel: ObservableObject {
         }
 
         guard phase.isExpanded else {
+            if restsAtNotch, phase == .idleCompact {
+                return Self.notchRestingSize(
+                    notchWidth: notchWidth,
+                    notchHeight: notchHeight,
+                    attached: settings.placement == .attached
+                )
+            }
             // Mini never widens by itself, not even to name a new song.
             if showsMiniIsland { return idleIslandSize }
             let idle = idleIslandSize
@@ -681,6 +688,36 @@ final class IslandViewModel: ObservableObject {
         )
     }
 
+    /// Nothing to show on a notched display: the closed island is the
+    /// notch itself, and widens once something starts.
+    @Published private(set) var restsAtNotch = false
+
+    private func refreshRestingAtNotch() {
+        let rests = phase == .idleCompact
+            && onboardingIsland == nil
+            && mediaPeek == nil
+            && notchWidth > 0
+            && !compactShowsActivity
+            && !showsRestingCounts
+        if rests != restsAtNotch { restsAtNotch = rests }
+    }
+
+    /// The quiet tray and cue counts the closed island shows at rest. They
+    /// need the side zones, so the island keeps them open. Mirrors
+    /// `CompactIslandView.trayCount` and `cueCount`.
+    private var showsRestingCounts: Bool {
+        let tray = settings.isEnabled(.tray) && settings.trayShowsCompactCount && !trayStore.items.isEmpty
+        let cue = settings.isEnabled(.cue) && settings.cueShowsCompactCount
+            && cueStore.openCount(in: cueStore.scope) > 0
+        return tray || cue
+    }
+
+    /// The notch's own outline, plus the flare an attached island draws at
+    /// its top corners so it still meets the menu bar.
+    static func notchRestingSize(notchWidth: CGFloat, notchHeight: CGFloat, attached: Bool) -> CGSize {
+        CGSize(width: notchWidth + (attached ? 2 * IslandHitGeometry.notchFlare(expanded: false) : 0), height: notchHeight)
+    }
+
     /// Whether the closed island shows something live: a dictation, a timer,
     /// working agents, an agent waiting for an answer, or music. Auto-hide
     /// keeps the island up while this is true. Mirrors `CompactIslandView`.
@@ -767,6 +804,17 @@ final class IslandViewModel: ObservableObject {
                 Task { @MainActor in self?.objectWillChange.send() }
             }
             .store(in: &cancellables)
+        // Music and provider status are not forwarded to this model, yet they
+        // decide whether the closed island has anything to show. Re-read it
+        // after any of them changes; it only publishes when the answer flips.
+        Publishers.Merge3(
+            mediaController.objectWillChange,
+            agentService.objectWillChange,
+            objectWillChange
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in self?.refreshRestingAtNotch() }
+        .store(in: &cancellables)
         agentOptionHotkeys.onChoose = { [weak self] requestID, index in
             self?.answerQuestion(requestID, optionAt: index)
         }

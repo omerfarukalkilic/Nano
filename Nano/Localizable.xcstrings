@@ -13906,6 +13906,16 @@
         }
       }
     },
+    "Quit": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çık"
+          }
+        }
+      }
+    },
     "Quit Nano": {
       "localizations": {
         "tr": {
@@ -16016,6 +16026,16 @@
         }
       }
     },
+    "Show in the menu bar": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menü çubuğunda göster"
+          }
+        }
+      }
+    },
     "Show less": {
       "localizations": {
         "tr": {
@@ -16996,6 +17016,16 @@
         }
       }
     },
+    "Stop the island until you open Nano again": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nano'yu tekrar açana kadar adayı durdur"
+          }
+        }
+      }
+    },
     "Stopped %@ ago": {
       "localizations": {
         "tr": {
@@ -17416,6 +17446,26 @@
         }
       }
     },
+    "The Nano icon at the top right. Without it, open Nano again from Finder or Spotlight to reach Settings.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sağ üstteki Nano simgesi. Kapalıyken Ayarlar'a ulaşmak için Nano'yu Finder'dan ya da Spotlight'tan tekrar aç."
+          }
+        }
+      }
+    },
+    "The Nano icon in the menu bar": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menü çubuğundaki Nano simgesi"
+          }
+        }
+      }
+    },
     "The agent": {
       "localizations": {
         "tr": {
@@ -17552,6 +17602,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Giriş biçimi 16 kHz mono'ya dönüştürülemedi."
+          }
+        }
+      }
+    },
+    "The island and its alerts stop until you open Nano again.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nano'yu tekrar açana kadar ada ve uyarıları durur."
           }
         }
       }
