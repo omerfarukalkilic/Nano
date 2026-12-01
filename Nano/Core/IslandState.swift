@@ -697,9 +697,21 @@ final class IslandViewModel: ObservableObject {
             && onboardingIsland == nil
             && mediaPeek == nil
             && notchWidth > 0
-            && !compactShowsActivity
+            && !restingNeedsSides
             && !showsRestingCounts
         if rests != restsAtNotch { restsAtNotch = rests }
+    }
+
+    /// What still opens the closed island's sides. An agent merely working
+    /// does not: the island stays at the notch until it is pointed at. One
+    /// waiting on an answer does, so the request stays in view after its
+    /// card is dismissed.
+    private var restingNeedsSides: Bool {
+        if settings.isEnabled(.voiceDictation), voiceDictation.phase != .idle { return true }
+        if timerStore.state != .idle { return true }
+        if settings.isEnabled(.agents), !hookBridge.pending.isEmpty { return true }
+        guard settings.isEnabled(.music), let track = mediaController.nowPlaying else { return false }
+        return track.isPlaying || holdsPausedMusic
     }
 
     /// The quiet tray and cue counts the closed island shows at rest. They
