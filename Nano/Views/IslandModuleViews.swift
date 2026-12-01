@@ -97,19 +97,9 @@ struct IslandModuleView: View {
 
                     AgentTokenWindowPicker(window: $agentTokenWindow)
                 } else {
+                    // Limits only. Token volume and cost live behind the
+                    // usage button, one click away.
                     AgentUsagePill(service: viewModel.agentService, settings: settings)
-
-                    // A fixed gap and a rule, not a Spacer: two Spacers left this
-                    // group floating in whatever room was left over, so it sat at a
-                    // different place depending on the numbers' width.
-                    NanoHeaderDivider()
-                        .padding(.horizontal, 3)
-
-                    AgentTokenSummary(
-                        ledger: viewModel.tokenLedger,
-                        window: $agentTokenWindow,
-                        onBreakdownHeightChange: viewModel.setAgentTokenBreakdownHeight
-                    )
                 }
             }
 
