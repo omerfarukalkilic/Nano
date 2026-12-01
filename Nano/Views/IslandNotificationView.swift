@@ -872,7 +872,7 @@ private struct AgentNotificationCard: View {
         if let commandRisk { return commandRisk }
         if attention.isFailure { return attention.statusLabel }
         return switch attention.kind {
-        case .permission: String(localized: "Needs approval")
+        case .permission: String(localized: "Waiting for approval")
         case .question: String(localized: "\(attention.providerName) asks")
         default: attention.statusLabel
         }
