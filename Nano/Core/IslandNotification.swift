@@ -358,19 +358,17 @@ struct IslandAgentAttention: Equatable, Sendable {
             let steps = CGFloat(min(plan.steps.count, AgentPlanSummary.visibleSteps))
             let more: CGFloat = plan.steps.count > AgentPlanSummary.visibleSteps ? 20 : 0
             let written: CGFloat = takesWrittenReply ? Self.writtenReplyRowHeight : 0
-            return 24 + 26 + 12 + 24 + steps * 24 + more + 16 + written + 42
+            return 20 + 18 + 8 + 22 + steps * 22 + more + 12 + written + 38
         }
         return switch kind {
-        case .question where respondsThroughBridge && !options.isEmpty:
-            max(126 + CGFloat(options.count + (takesWrittenReply ? 1 : 0)) * 40, measuredCardHeight)
         // Measured, not floored: content sits at the bottom of the card, so
         // any extra height opened a gap under the header.
         case .permission, .question:
             measuredCardHeight
         case .completion:
-            isFailure ? 154 : 86
+            isFailure ? measuredCardHeight : 56
         case .notification:
-            isFailure ? 154 : 100
+            isFailure ? measuredCardHeight : 84
         }
     }
 
@@ -379,24 +377,119 @@ struct IslandAgentAttention: Equatable, Sendable {
     /// `AgentNotificationCard`. A long question or long option labels wrap,
     /// and the island grows with them instead of cutting off the buttons.
     var measuredCardHeight: CGFloat {
-        let textWidth = Self.cardWidth - 40
-        var content = 24 + Self.textHeight(displayHeadline, size: 16, weight: .semibold, width: textWidth, maxLines: headlineMaxLines)
-        if let commandPreview {
-            content += 4 + Self.commandBoxHeight(commandPreview)
-        } else if let detail = displayDetail, !detail.isEmpty {
-            content += 4 + Self.textHeight(detail, size: 10.5, weight: .regular, width: textWidth, maxLines: 2)
+        let textWidth = Self.cardWidth - Self.cardInset * 2
+        // Header row, then the headline 10pt under it.
+        var content = 18 + 10 + Self.textHeight(cardHeadlineText, size: Self.headlineSize, weight: .medium, width: textWidth, maxLines: headlineMaxLines)
+        if !previewLines.isEmpty {
+            content += 8 + previewBoxHeight
+        } else if let commandPreview {
+            content += 8 + Self.commandBoxHeight(commandPreview)
+        } else if let detail = cardDetail {
+            content += 4 + Self.textHeight(detail, size: 11, weight: .regular, width: textWidth, maxLines: 2)
         }
-        if kind == .question, respondsThroughBridge, !options.isEmpty {
-            // Each choice: 10pt insets, a 13pt check, 9pt spacing, then its label.
-            let labelWidth = textWidth - 20 - 13 - 9
+        if answersInPlace {
+            // Each choice: 8pt insets, a 30pt key badge, 8pt spacing, then its label.
+            let labelWidth = textWidth - 16 - 30 - 8
             var rows = options.map { option in
-                max(34, Self.textHeight(option.label, size: 11, weight: .medium, width: labelWidth, maxLines: 2) + 14)
+                max(Self.choiceRowHeight, Self.textHeight(option.label, size: 12, weight: .regular, width: labelWidth, maxLines: 2) + 12)
             }
-            if takesWrittenReply { rows.append(Self.writtenReplyRowHeight) }
-            content += 4 + 6 + rows.reduce(0, +) + CGFloat(rows.count - 1) * 4
+            if takesWrittenReply { rows.append(Self.choiceRowHeight) }
+            content += 10 + rows.reduce(0, +) + CGFloat(rows.count - 1) * 3
         }
-        let footer: CGFloat = 1 + 36
-        return (24 + 26 + content + footer).rounded(.up)
+        let footer: CGFloat = showsCardFooter ? 10 + Self.buttonHeight : 0
+        return (Self.cardInset + content + footer + 4 + Self.cardInset).rounded(.up)
+    }
+
+    /// The card's outer inset; every height here counts it.
+    static let cardInset: CGFloat = 14
+    static let headlineSize: CGFloat = 14
+    static let choiceRowHeight: CGFloat = 28
+    static let buttonHeight: CGFloat = 28
+    static let previewLineHeight: CGFloat = 15
+    static let previewVisibleLines = 6
+
+    /// A question Nano can answer: a tap on a choice sends it.
+    var answersInPlace: Bool {
+        kind == .question && respondsThroughBridge && !options.isEmpty
+    }
+
+    /// Buttons along the bottom. A question answers from its own rows, and a
+    /// plain notice has nothing to press.
+    var showsCardFooter: Bool {
+        if answersInPlace { return false }
+        return kind != .notification || isFailure
+    }
+
+    /// "Edit" and "…/src/auth/middleware.ts": what is asked, in one line. A
+    /// command shows in its own box, so its headline is the tool alone.
+    var toolHeadline: (tool: String, target: String)? {
+        guard kind == .permission, respondsThroughBridge, plan == nil else { return nil }
+        if commandPreview != nil { return (title, "") }
+        if let detail, !detail.isEmpty { return (title, Self.shortPath(detail)) }
+        if case let .diff(path, _, _, _) = preview { return (title, path) }
+        return (title, "")
+    }
+
+    var cardHeadlineText: String {
+        guard let toolHeadline else { return displayHeadline }
+        return toolHeadline.target.isEmpty ? toolHeadline.tool : "\(toolHeadline.tool)  \(toolHeadline.target)"
+    }
+
+    /// The line under the headline, unless it would say the headline again.
+    var cardDetail: String? {
+        if toolHeadline != nil || answersInPlace { return nil }
+        guard let detail = displayDetail, !detail.isEmpty else { return nil }
+        return detail
+    }
+
+    /// The last three parts of a plain absolute path: enough to place a
+    /// file. Anything else stays whole, so the card never hides where an
+    /// action really goes: a URL keeps its host, and a path with `..` or
+    /// `~` is shown as written.
+    static func shortPath(_ path: String) -> String {
+        guard path.hasPrefix("/"), !path.contains("://"),
+              !path.split(separator: "/").contains(where: { $0 == ".." || $0 == "." })
+        else { return path }
+        let parts = path.split(separator: "/")
+        return parts.count > 3 ? "\u{2026}/" + parts.suffix(3).joined(separator: "/") : path
+    }
+
+    struct PreviewLine: Equatable {
+        enum Kind { case removed, added, plain }
+        let kind: Kind
+        let number: Int?
+        let text: String
+    }
+
+    /// An edit's changed lines, or an MCP tool's arguments, up to six.
+    var previewLines: [PreviewLine] {
+        guard kind == .permission else { return [] }
+        switch preview {
+        case let .diff(_, removed, added, startLine):
+            let start = startLine ?? 1
+            let keptRemoved = Array(removed.prefix(min(removed.count, added.isEmpty ? Self.previewVisibleLines : 3)))
+            let keptAdded = Array(added.prefix(Self.previewVisibleLines - keptRemoved.count))
+            return keptRemoved.enumerated().map { PreviewLine(kind: .removed, number: start + $0.offset, text: $0.element) }
+                + keptAdded.enumerated().map { PreviewLine(kind: .added, number: start + $0.offset, text: $0.element) }
+        case let .arguments(fields):
+            return fields.prefix(Self.previewVisibleLines).map { PreviewLine(kind: .plain, number: nil, text: $0) }
+        default:
+            return []
+        }
+    }
+
+    /// Lines the preview leaves out, said under it as "+3 −1".
+    var previewHiddenSummary: String? {
+        guard case let .diff(_, removed, added, _) = preview else { return nil }
+        let shownRemoved = previewLines.filter { $0.kind == .removed }.count
+        let shownAdded = previewLines.filter { $0.kind == .added }.count
+        guard shownRemoved < removed.count || shownAdded < added.count else { return nil }
+        return "+\(added.count) \u{2212}\(removed.count)"
+    }
+
+    var previewBoxHeight: CGFloat {
+        CGFloat(previewLines.count) * Self.previewLineHeight + 12
+            + (previewHiddenSummary == nil ? 0 : 16)
     }
 
     static let cardWidth: CGFloat = 640
@@ -412,11 +505,11 @@ struct IslandAgentAttention: Equatable, Sendable {
 
     /// True when the headline needs more lines than the card shows.
     var headlineOverflows: Bool {
-        Self.lineCount(displayHeadline, size: 16, weight: .semibold, width: Self.cardWidth - 40) > headlineMaxLines
+        Self.lineCount(cardHeadlineText, size: Self.headlineSize, weight: .medium, width: Self.cardWidth - Self.cardInset * 2) > headlineMaxLines
     }
 
     static var headlineLineHeight: CGFloat {
-        lineHeight(NSFont.systemFont(ofSize: 16, weight: .semibold))
+        lineHeight(NSFont.systemFont(ofSize: headlineSize, weight: .medium))
     }
     static let commandCharactersPerLine = 84
     static let commandVisibleLines = 6
