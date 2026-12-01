@@ -724,6 +724,15 @@ final class IslandViewModel: ObservableObject {
         return tray || cue
     }
 
+    /// The agent working while the island rests at the notch, for the thin
+    /// line along its bottom edge. Nil when nothing is working.
+    var restingWorkProvider: AgentProviderID? {
+        guard restsAtNotch, settings.isEnabled(.agents) else { return nil }
+        return sessionStore.sessions.first {
+            $0.phase == .working && settings.enabledAgentProviders.contains($0.provider)
+        }?.provider
+    }
+
     /// The notch's own outline, plus the flare an attached island draws at
     /// its top corners so it still meets the menu bar.
     static func notchRestingSize(notchWidth: CGFloat, notchHeight: CGFloat, attached: Bool) -> CGSize {

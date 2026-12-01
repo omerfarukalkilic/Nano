@@ -115,6 +115,15 @@ struct IslandRootView: View {
                     .padding(.horizontal, settings.placement == .attached ? notchFlare : 0)
                     .id(content)
                         .transition(.opacity)
+                } else if viewModel.restsAtNotch {
+                    // The island is the notch: nothing fits beside the camera,
+                    // so a working agent is a line along the bottom edge.
+                    if let provider = viewModel.restingWorkProvider {
+                        RestingWorkLine(tint: provider.accentColor, animates: !reduceMotion && viewModel.motionBudget != .hidden)
+                            .padding(.horizontal, (settings.placement == .attached ? notchFlare : 0) + 12)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                            .transition(.opacity)
+                    }
                 } else {
                     CompactIslandView(
                         settings: settings,
@@ -415,6 +424,37 @@ struct CompactAgentActivitySummary: Equatable {
             providers: providers,
             totalSessions: providers.reduce(0) { $0 + $1.sessionCount }
         )
+    }
+}
+
+/// A 2pt line at the bottom of the notch-sized island while an agent works:
+/// a dim track with a brighter stretch drifting across it.
+private struct RestingWorkLine: View {
+    let tint: Color
+    let animates: Bool
+    @State private var drift = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            Capsule()
+                .fill(tint.opacity(0.35))
+                .overlay(alignment: .leading) {
+                    Capsule()
+                        .fill(LinearGradient(colors: [tint.opacity(0), tint, tint.opacity(0)],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .frame(width: width * 0.4)
+                        .offset(x: drift ? width : -width * 0.4)
+                }
+                .clipShape(Capsule())
+        }
+        .frame(height: 2)
+        .padding(.bottom, 1)
+        .onAppear {
+            guard animates else { return }
+            withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) { drift = true }
+        }
+        .accessibilityLabel(String(localized: "Agent working"))
     }
 }
 
