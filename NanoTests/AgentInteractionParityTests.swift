@@ -1315,3 +1315,20 @@ final class AgentPermissionScopeLimitsTests: XCTestCase {
         XCTAssertFalse(AgentCommandRisk.isDestructive("nice -n 5 npm run build"))
     }
 }
+
+final class AgentQuestionOptionDetailTests: XCTestCase {
+    func testOptionDescriptionIsKeptForHover() {
+        let input: [String: Any] = ["questions": [[
+            "question": "Which deployment target?",
+            "options": [
+                ["label": "Staging", "description": "  Deploy to staging first "],
+                ["label": "Production", "description": ""],
+                ["label": "Skip"],
+            ],
+        ]]]
+        XCTAssertEqual(AgentHookBridge.optionDescription("Staging", in: input), "Deploy to staging first")
+        XCTAssertNil(AgentHookBridge.optionDescription("Production", in: input))
+        XCTAssertNil(AgentHookBridge.optionDescription("Skip", in: input))
+        XCTAssertNil(AgentHookBridge.optionDescription("Missing", in: [:]))
+    }
+}

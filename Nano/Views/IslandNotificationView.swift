@@ -1047,6 +1047,7 @@ private struct AgentNotificationCard: View {
                     tint: providerTint
                 ))
                 .accessibilityLabel(option.label)
+                .help(option.detail ?? option.label)
             }
             if attention.takesWrittenReply {
                 HStack(spacing: 8) {

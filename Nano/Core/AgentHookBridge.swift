@@ -697,7 +697,9 @@ final class AgentHookBridge: ObservableObject {
                 kind: .question,
                 title: parsed.question,
                 detail: parsed.header,
-                options: parsed.options.enumerated().map { Option(id: $0.offset, label: $0.element) },
+                options: parsed.options.enumerated().map {
+                    Option(id: $0.offset, label: $0.element, detail: Self.optionDescription($0.element, in: input))
+                },
                 sessionID: sessionID,
                 receivedAt: Date(),
                 projectName: AgentSession.projectLabel(directory: event["cwd"] as? String)
@@ -793,6 +795,15 @@ final class AgentHookBridge: ObservableObject {
         let options = rawOptions.compactMap { $0["label"] as? String }.filter { !$0.isEmpty }
         guard (2...4).contains(options.count) else { return nil }
         return (question, item["header"] as? String, options)
+    }
+
+    /// The agent's own explanation of one option, shown on hover so the
+    /// row stays one line.
+    nonisolated static func optionDescription(_ label: String, in input: [String: Any]) -> String? {
+        let options = (input["questions"] as? [[String: Any]])?.first?["options"] as? [[String: Any]] ?? []
+        let description = options.first { $0["label"] as? String == label }?["description"] as? String
+        let trimmed = description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     /// Claude's Notification hook is an alert channel, not a decision channel.
