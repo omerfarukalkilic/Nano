@@ -143,21 +143,6 @@ struct IslandRootView: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
-            if viewModel.phase == .transientHUD,
-               case let .agent(attention) = viewModel.notificationCenter.current?.payload,
-               !reduceMotion && (attention.kind == .permission || attention.kind == .question) {
-                ProviderNotificationStroke(
-                    tint: NSColor(attention.provider?.notificationColor ?? .gray),
-                    animated: true,
-                    attached: settings.placement == .attached,
-                    cornerRadius: cornerRadius,
-                    flare: notchFlare,
-                    showsBase: false
-                )
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                .transition(.identity)
-            }
         }
         .shadow(
             color: .black.opacity(viewModel.phase.isExpanded ? 0.45 : 0.34),
@@ -345,11 +330,7 @@ struct IslandRootView: View {
     }
 
     private var islandBorderColor: Color {
-        if viewModel.phase == .transientHUD,
-           case let .agent(attention) = viewModel.notificationCenter.current?.payload {
-            return (attention.provider?.notificationColor ?? .gray).opacity(0.25)
-        }
-        return .white.opacity(borderOpacity)
+        .white.opacity(borderOpacity)
     }
 }
 

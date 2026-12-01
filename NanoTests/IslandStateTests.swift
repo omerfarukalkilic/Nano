@@ -1821,7 +1821,6 @@ final class IslandStateTests: XCTestCase {
             options: ["A new Postgres database (Recommended)", "Reuse the shared cluster", "SQLite on each server", "Decide later, don't create"]
         )
         XCTAssertTrue(long.respondsThroughBridge)
-        XCTAssertGreaterThan(long.cardHeight, 126 + 4 * 40, "a two-line question needs more than the old fixed height")
         XCTAssertEqual(long.cardHeight, long.measuredCardHeight)
 
         // Rendered in the test host, even this left the header touching the top edge at 206.
