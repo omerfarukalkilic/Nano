@@ -442,8 +442,14 @@ struct IslandAgentAttention: Equatable, Sendable {
         return detail
     }
 
-    /// The last three parts of a path: enough to place a file.
+    /// The last three parts of a plain absolute path: enough to place a
+    /// file. Anything else stays whole, so the card never hides where an
+    /// action really goes: a URL keeps its host, and a path with `..` or
+    /// `~` is shown as written.
     static func shortPath(_ path: String) -> String {
+        guard path.hasPrefix("/"), !path.contains("://"),
+              !path.split(separator: "/").contains(where: { $0 == ".." || $0 == "." })
+        else { return path }
         let parts = path.split(separator: "/")
         return parts.count > 3 ? "\u{2026}/" + parts.suffix(3).joined(separator: "/") : path
     }

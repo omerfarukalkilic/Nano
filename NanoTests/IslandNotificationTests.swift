@@ -2090,4 +2090,11 @@ final class AgentQuestionHeadlineTests: XCTestCase {
         XCTAssertEqual(question("x", kind: .permission).headlineMaxLines, 2)
         XCTAssertEqual(question("x").headlineMaxLines, IslandAgentAttention.questionHeadlineVisibleLines)
     }
+
+    func testShortPathNeverHidesWhereAnActionGoes() {
+        XCTAssertEqual(IslandAgentAttention.shortPath("/Users/me/projects/app/src/auth/middleware.ts"), "\u{2026}/src/auth/middleware.ts")
+        XCTAssertEqual(IslandAgentAttention.shortPath("/Users/me/app/../../etc/sudoers"), "/Users/me/app/../../etc/sudoers")
+        XCTAssertEqual(IslandAgentAttention.shortPath("https://evil.example.com/a/b/c/d"), "https://evil.example.com/a/b/c/d")
+        XCTAssertEqual(IslandAgentAttention.shortPath("~/x/y/z/w"), "~/x/y/z/w")
+    }
 }
