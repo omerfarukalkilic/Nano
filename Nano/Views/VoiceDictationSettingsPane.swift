@@ -10,6 +10,7 @@ struct VoiceDictationSettingsPane: View {
     @StateObject private var sketchHotkeyCapture = VoiceDictationHotkeyCapture()
     @State private var redoStatus: (id: UUID, message: String)?
     @State private var vocabularyQuery = ""
+    @State private var historyQuery = ""
     @State private var vocabularyFilter: VocabularyFilter = .all
     @State private var showsDeveloperExamples = false
     @State private var engineDetails: Set<VoiceDictationEngine> = []
@@ -912,7 +913,10 @@ struct VoiceDictationSettingsPane: View {
     }
 
     private var historySection: some View {
-        let entries = controller.history.entries
+        let isSearching = !historyQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let matching = controller.history.entries(matching: historyQuery)
+        let expandedLimit = 20
+        let visible = matching.prefix(isSearching || isHistoryExpanded ? expandedLimit : 3)
         return SettingsSection("History", footer: "Audio is never kept.") {
             SettingsToggleRow(
                 "Keep transcripts for 24 hours",
@@ -921,24 +925,60 @@ struct VoiceDictationSettingsPane: View {
                 isOn: $settings.voiceDictationHistoryEnabled
             )
             if settings.voiceDictationHistoryEnabled {
-                if entries.isEmpty {
+                if controller.history.entries.isEmpty && historyQuery.isEmpty {
                     SettingsRow("Nothing yet", symbol: "tray", subtitle: "Transcripts show up here after you dictate")
                 } else {
-                    ForEach(entries.prefix(isHistoryExpanded ? 20 : 3)) { entry in
-                        historyRow(entry)
-                    }
-                    SettingsRow(entries.count > 3 && !isHistoryExpanded ? LocalizedStringResource("\(entries.count - 3) more") : LocalizedStringResource("\(entries.count) kept")) {
-                        if entries.count > 3 {
-                            Button(isHistoryExpanded ? String(localized: "Show less") : String(localized: "Show all")) {
-                                withAnimation(.easeOut(duration: 0.18)) { isHistoryExpanded.toggle() }
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        TextField("Search transcripts", text: $historyQuery)
+                            .textFieldStyle(.plain)
+                        if !historyQuery.isEmpty {
+                            Button {
+                                historyQuery = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
                             }
-                            .controlSize(.small)
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Clear transcript search")
+                            .help("Clear search")
                         }
-                        Button("Clear", role: .destructive) { controller.history.clear() }
-                            .controlSize(.small)
+                    }
+                    .font(.system(size: 12.5))
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+
+                    if matching.isEmpty {
+                        SettingsRow("No matching transcripts", symbol: "magnifyingglass")
+                    } else {
+                        ForEach(visible) { entry in
+                            historyRow(entry)
+                        }
+                        if isSearching {
+                            SettingsRow("Showing \(visible.count) of \(matching.count) matches")
+                        } else {
+                            SettingsRow("Showing \(visible.count) of \(matching.count) kept") {
+                                if matching.count > 3 {
+                                    Button(isHistoryExpanded ? String(localized: "Show less") : matching.count > expandedLimit ? String(localized: "Show more") : String(localized: "Show all")) {
+                                        withAnimation(.easeOut(duration: 0.18)) { isHistoryExpanded.toggle() }
+                                    }
+                                    .controlSize(.small)
+                                }
+                                Button("Clear", role: .destructive) { controller.history.clear() }
+                                    .controlSize(.small)
+                            }
+                        }
                     }
                 }
             }
+        }
+        .onChange(of: settings.voiceDictationHistoryEnabled) { _, enabled in
+            if !enabled { historyQuery = "" }
         }
     }
 
