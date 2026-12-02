@@ -297,18 +297,14 @@ final class IslandStateTests: XCTestCase {
         XCTAssertEqual(session.map { AgentSessionJump.host(for: $0) }, .app)
     }
 
-    func testClaudeStructuredQuestionUpdatesOriginalInput() throws {
+    /// Claude's questions show in its terminal at once; the island only says
+    /// Claude is waiting, and its hook never holds the question back.
+    func testClaudeQuestionsAreAnsweredInTheTerminal() throws {
         let claude = try XCTUnwrap(AgentProviderRegistry.adapter(for: .claude))
         let original: [String: Any] = ["questions": [["question": "Ship?", "options": []]]]
-        let response = try XCTUnwrap(claude.questionResponse(
-            originalInput: original,
-            question: "Ship?",
-            answer: "Yes"
-        ))
-        let output = try XCTUnwrap(response["hookSpecificOutput"] as? [String: Any])
-        let updated = try XCTUnwrap(output["updatedInput"] as? [String: Any])
-        let answers = try XCTUnwrap(updated["answers"] as? [String: Any])
-        XCTAssertEqual(answers["Ship?"] as? String, "Yes")
+        XCTAssertNil(claude.questionResponse(originalInput: original, question: "Ship?", answer: "Yes"))
+        let questionHook = try XCTUnwrap(claude.hooks.first { $0.matcher == "AskUserQuestion" })
+        XCTAssertEqual(questionHook.timeout, 5)
     }
 
     func testClaudeQuestionParserAcceptsOnlyOneSingleSelectQuestion() throws {
@@ -346,7 +342,7 @@ final class IslandStateTests: XCTestCase {
         XCTAssertEqual(request.kind, .question)
         XCTAssertFalse(request.respondsThroughBridge)
         XCTAssertEqual(request.title, "Claude has 2 questions for you")
-        XCTAssertEqual(request.detail, "Which pages?")
+        XCTAssertEqual(request.detail, "Which pages? · Answer in the terminal")
         XCTAssertEqual(request.sessionID, "s1")
     }
 

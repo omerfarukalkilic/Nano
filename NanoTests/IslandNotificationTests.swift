@@ -562,8 +562,10 @@ final class IslandNotificationTests: XCTestCase {
             provider: .gemini,
             kind: .permission
         )
+        // OpenCode still answers from the island; Claude's questions are
+        // answered in its terminal.
         let claudeQuestion = IslandNotification.agentPreview(
-            provider: .claude,
+            provider: .opencode,
             kind: .question
         )
 

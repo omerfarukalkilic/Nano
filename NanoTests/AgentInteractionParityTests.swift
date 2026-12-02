@@ -177,7 +177,8 @@ final class AgentInteractionParityTests: XCTestCase {
             event: [:], source: "codex", sessionID: "s1"
         )
         XCTAssertEqual(several.title, "Codex has 2 questions for you")
-        XCTAssertEqual(several.detail, "One?")
+        XCTAssertEqual(several.detail, "One? · Answer in the terminal")
+        XCTAssertEqual(none.detail, "Waiting for your answer in the terminal")
     }
 
     /// Devin, Grok and Codex report their question tool, but no hook reply

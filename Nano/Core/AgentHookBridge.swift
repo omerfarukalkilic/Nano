@@ -772,7 +772,10 @@ final class AgentHookBridge: ObservableObject {
             source: source,
             kind: .question,
             title: title,
-            detail: questions.count > 1 ? first : nil,
+            // Where the answer goes, since the card takes none.
+            detail: questions.count > 1
+                ? first.map { String(localized: "\($0) · Answer in the terminal") }
+                : String(localized: "Waiting for your answer in the terminal"),
             options: [],
             sessionID: sessionID,
             receivedAt: Date(),
