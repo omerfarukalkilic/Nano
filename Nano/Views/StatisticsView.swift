@@ -146,6 +146,8 @@ struct StatisticsHeatmap: View {
             Text("Last year")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.5))
+            // As wide as the page: square cells, so the height follows the
+            // width (a column is a cell and a gap wide, a row likewise).
             GeometryReader { proxy in
                 let side = max(3, (proxy.size.width - gap * CGFloat(weeks.count - 1)) / CGFloat(max(weeks.count, 1)))
                 HStack(alignment: .top, spacing: gap) {
@@ -158,19 +160,16 @@ struct StatisticsHeatmap: View {
                     }
                 }
             }
-            .frame(height: heatmapHeight)
+            .aspectRatio(CGFloat(max(weeks.count, 1)) / 7, contentMode: .fit)
         }
     }
 
-    /// Seven rows of cells as wide as the island's usage page allows.
-    private var heatmapHeight: CGFloat { 7 * 7.5 + 6 * 2 }
-
     @ViewBuilder
     private func cell(_ day: NanoTokenStatistics.Day?, peak: Double, side: CGFloat) -> some View {
-        let size = min(side, 7.5)
+        let size = side
         if let day {
             let tokens = day.counts.total
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
                 .fill(tokens == 0 || peak == 0
                       ? Color.white.opacity(0.07)
                       : Color(red: 0.36, green: 0.55, blue: 0.98).opacity(0.3 + 0.7 * sqrt(Double(tokens) / peak)))
