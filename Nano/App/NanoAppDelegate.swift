@@ -233,11 +233,14 @@ final class NanoAppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    /// `nano://cue/...` goes to Cue; `nano://quill/toggle` and friends go to
-    /// Quill (see `VoiceDictationRemoteControl`).
+    /// `nano://cue/...` goes to Cue; `nano://statistics` opens Statistics;
+    /// `nano://quill/toggle` and friends go to Quill (see
+    /// `VoiceDictationRemoteControl`).
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
-            if CueLink.isCueLink(url) {
+            if url.scheme == "nano", url.host == "statistics" {
+                openStatistics()
+            } else if CueLink.isCueLink(url) {
                 if MCPOAuthCallbacks.shared.handle(url) { continue }
                 if let id = CueLink.cueID(from: url) { viewModel.openCue(id) }
             } else {
