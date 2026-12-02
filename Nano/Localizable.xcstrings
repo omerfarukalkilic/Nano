@@ -781,6 +781,16 @@
         }
       }
     },
+    "%@ · %@ tokens": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ token"
+          }
+        }
+      }
+    },
     "%@ · %lld active sessions": {
       "localizations": {
         "tr": {
@@ -1077,6 +1087,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld günlük seri"
+          }
+        }
+      }
+    },
+    "%lld days": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld gün"
           }
         }
       }
@@ -2082,12 +2102,32 @@
         }
       }
     },
+    "1 year": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 yıl"
+          }
+        }
+      }
+    },
     "3 left": {
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
             "value": "3 kaldı"
+          }
+        }
+      }
+    },
+    "30 days": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 gün"
           }
         }
       }
@@ -2103,7 +2143,27 @@
         }
       }
     },
+    "7 days": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 gün"
+          }
+        }
+      }
+    },
     "84%": {},
+    "90 days": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "90 gün"
+          }
+        }
+      }
+    },
     "99 languages": {
       "localizations": {
         "tr": {
@@ -2314,6 +2374,16 @@
         }
       }
     },
+    "API value": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API değeri"
+          }
+        }
+      }
+    },
     "API-equivalent estimate, not your subscription bill.": {
       "localizations": {
         "tr": {
@@ -2420,6 +2490,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hesap ya da ödeme sorunu. Hesabını kontrol et."
+          }
+        }
+      }
+    },
+    "Active days": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktif gün"
           }
         }
       }
@@ -4074,6 +4154,26 @@
         }
       }
     },
+    "Busiest day": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En yoğun gün"
+          }
+        }
+      }
+    },
+    "Cache hits": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache isabeti"
+          }
+        }
+      }
+    },
     "Calendar": {
       "localizations": {
         "tr": {
@@ -5704,6 +5804,16 @@
         }
       }
     },
+    "Cost is an API-equivalent estimate, not your subscription bill.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maliyet, API fiyatıyla yapılmış bir tahmindir; abonelik faturan değildir."
+          }
+        }
+      }
+    },
     "Could not copy to the clipboard": {
       "localizations": {
         "tr": {
@@ -6020,6 +6130,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dashboard yerleşimi"
+          }
+        }
+      }
+    },
+    "Day": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gün"
           }
         }
       }
@@ -9246,6 +9366,16 @@
         }
       }
     },
+    "Last year": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son bir yıl"
+          }
+        }
+      }
+    },
     "Later": {
       "localizations": {
         "tr": {
@@ -10136,6 +10266,26 @@
         }
       }
     },
+    "Model": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model"
+          }
+        }
+      }
+    },
+    "Models": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modeller"
+          }
+        }
+      }
+    },
     "Month": {
       "localizations": {
         "tr": {
@@ -10472,6 +10622,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nano Ayarları"
+          }
+        }
+      }
+    },
+    "Nano Statistics": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nano İstatistikleri"
           }
         }
       }
@@ -12316,6 +12476,16 @@
         }
       }
     },
+    "Open Statistics": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İstatistikleri aç"
+          }
+        }
+      }
+    },
     "Open System Settings": {
       "localizations": {
         "tr": {
@@ -12682,6 +12852,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Başka uygulama…"
+          }
+        }
+      }
+    },
+    "Other models": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diğer modeller"
           }
         }
       }
@@ -13976,6 +14156,16 @@
         }
       }
     },
+    "Range": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aralık"
+          }
+        }
+      }
+    },
     "Raycast, Alfred, Stream Deck and the Shortcuts app can open these links.": {
       "localizations": {
         "tr": {
@@ -14052,6 +14242,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dosyalar okunuyor"
+          }
+        }
+      }
+    },
+    "Reading past sessions. Totals are still climbing.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geçmiş oturumlar okunuyor. Toplamlar hâlâ artıyor."
           }
         }
       }
@@ -15906,6 +16106,16 @@
         }
       }
     },
+    "Share of input read from cache, which costs a fraction of fresh input.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Girdinin cache'ten okunan payı; cache okuması yeni girdinin çok altında fiyatlanır."
+          }
+        }
+      }
+    },
     "Shift ⇧": {
       "localizations": {
         "tr": {
@@ -16646,6 +16856,16 @@
         }
       }
     },
+    "Some models have no published rate; their tokens are counted, their cost is not.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bazı modellerin yayımlanmış fiyatı yok; token'ları sayılıyor ama maliyetleri sayılmıyor."
+          }
+        }
+      }
+    },
     "Songs from Spotify or Apple Music show here": {
       "localizations": {
         "tr": {
@@ -16966,6 +17186,26 @@
         }
       }
     },
+    "Statistics": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İstatistikler"
+          }
+        }
+      }
+    },
+    "Statistics…": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İstatistikler…"
+          }
+        }
+      }
+    },
     "Status strip": {
       "localizations": {
         "tr": {
@@ -17082,6 +17322,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Süren Quill diktesini durdurur ve metni yapıştırır."
+          }
+        }
+      }
+    },
+    "Streak": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seri"
           }
         }
       }
@@ -18452,6 +18702,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Token"
+          }
+        }
+      }
+    },
+    "Tokens": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token"
+          }
+        }
+      }
+    },
+    "Tokens by day": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Günlük token"
           }
         }
       }
