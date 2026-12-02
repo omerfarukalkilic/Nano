@@ -803,6 +803,38 @@ final class AgentInteractionParityTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), installed, "second install is a no-op")
     }
 
+    /// Claude's approvals moved to its terminal: the day-long entries an
+    /// earlier Nano wrote come back down to seconds, and someone else's
+    /// handler keeps its own timeout.
+    func testClaudeEntriesNanoNoLongerAnswersGoBackToSeconds() throws {
+        let bridge = "/tmp/bin/\(marker)"
+        let nano = "/bin/sh -c '[ -x \"\(bridge)\" ] && \"\(bridge)\" --source claude; exit 0'"
+        var hooks: [String: Any] = [
+            "PermissionRequest": [
+                ["hooks": [["type": "command", "command": "/Users/x/other.sh", "timeout": 600]]],
+                ["hooks": [["type": "command", "command": nano, "timeout": 86_400]]],
+            ],
+            "PreToolUse": [
+                ["matcher": "AskUserQuestion", "hooks": [["type": "command", "command": nano, "timeout": 86_400]]],
+            ],
+        ]
+        let adapter = try XCTUnwrap(AgentProviderRegistry.adapter(for: .claude))
+        XCTAssertTrue(AgentHookBridge.merge(adapter.hooks, into: &hooks, command: nano, bridge: bridge))
+
+        func timeout(_ entry: [String: Any]) -> Int? {
+            ((entry["hooks"] as? [[String: Any]])?.first)?["timeout"] as? Int
+        }
+        let permission = try XCTUnwrap(hooks["PermissionRequest"] as? [[String: Any]])
+        XCTAssertEqual(permission.count, 2)
+        XCTAssertEqual(timeout(permission[0]), 600)
+        XCTAssertEqual(timeout(permission[1]), 5)
+        let question = try XCTUnwrap((hooks["PreToolUse"] as? [[String: Any]])?.first {
+            $0["matcher"] as? String == "AskUserQuestion"
+        })
+        XCTAssertEqual(timeout(question), 5)
+        XCTAssertFalse(AgentHookBridge.merge(adapter.hooks, into: &hooks, command: nano, bridge: bridge), "settled")
+    }
+
     func testOwnedPluginReplacesOnlyVersionsNanoShipped() throws {
         let url = root.appendingPathComponent("nano-opencode-plugin.js")
         let old = Data("old plugin".utf8)

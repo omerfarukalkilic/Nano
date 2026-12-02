@@ -1663,11 +1663,13 @@ final class AgentHookBridge: ObservableObject {
     }
 
     /// Appends Nano's entry for each hook the adapter wants. An entry Nano
-    /// wrote earlier is left exactly as it is, with one exception: a watcher
-    /// (a timeout of seconds) whose event Nano now answers gets the long
-    /// timeout, or the card would vanish before anyone could answer it.
+    /// wrote earlier is left exactly as it is, with one exception: an entry
+    /// whose role changed gets the new timeout. A watcher (seconds) whose
+    /// event Nano now answers gets the long one, or the card would vanish
+    /// before anyone could answer it; an event Nano no longer answers goes
+    /// back to seconds, so a stuck Nano can't hold the agent's own prompt.
     /// Other tools' entries are never touched.
-    private static func merge(
+    static func merge(
         _ wanted: [AgentProviderAdapter.Hook],
         into hooks: inout [String: Any],
         command: String,
@@ -1691,7 +1693,7 @@ final class AgentHookBridge: ObservableObject {
                 // to shape; only one that is wholly Nano's is rewritten.
                 guard handlers.count == 1,
                       let current = handlers[0]["timeout"] as? Int,
-                      current <= 60, hook.timeout > 60
+                      (current <= 60) != (hook.timeout <= 60)
                 else { continue }
                 var handler = handlers[0]
                 handler["timeout"] = hook.timeout
