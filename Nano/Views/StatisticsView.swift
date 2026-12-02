@@ -172,6 +172,13 @@ struct StatisticsView: View {
 
     // MARK: Breakdowns
 
+    /// What is known of the cost, with a "+" when part of it has no rate;
+    /// "Unpriced" only when none of it does.
+    static func cost(_ share: NanoTokenStatistics.Share) -> String {
+        if share.priced { return AgentModuleView.money(share.costNanos) }
+        return share.costNanos > 0 ? AgentModuleView.money(share.costNanos) + "+" : String(localized: "Unpriced")
+    }
+
     @ViewBuilder
     private func agents(_ stats: NanoTokenStatistics) -> some View {
         let total = max(stats.counts.total, 1)
@@ -188,7 +195,7 @@ struct StatisticsView: View {
                         Text(AgentModuleView.compact(share.counts.total))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
-                        Text(share.priced ? AgentModuleView.money(share.costNanos) : String(localized: "Unpriced"))
+                        Text(Self.cost(share))
                             .monospacedDigit()
                             .frame(minWidth: 64, alignment: .trailing)
                     }
@@ -218,7 +225,7 @@ struct StatisticsView: View {
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .gridColumnAlignment(.trailing)
-                    Text(share.priced ? AgentModuleView.money(share.costNanos) : String(localized: "Unpriced"))
+                    Text(Self.cost(share))
                         .monospacedDigit()
                         .gridColumnAlignment(.trailing)
                 }
