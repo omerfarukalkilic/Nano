@@ -554,6 +554,12 @@ final class IslandNotificationTests: XCTestCase {
     }
 
     func testAgentPresentationUsesProviderIdentityAndTruthfulControls() throws {
+        // Codex is still approved from the island; Claude's approvals are
+        // answered in its terminal, so its card only says it is waiting.
+        let codexApproval = IslandNotification.agentPreview(
+            provider: .codex,
+            kind: .permission
+        )
         let claudeApproval = IslandNotification.agentPreview(
             provider: .claude,
             kind: .permission
@@ -569,22 +575,27 @@ final class IslandNotificationTests: XCTestCase {
             kind: .question
         )
 
-        guard case let .agent(direct) = claudeApproval.payload,
+        guard case let .agent(direct) = codexApproval.payload,
+              case let .agent(claudePassive) = claudeApproval.payload,
               case let .agent(passive) = geminiApproval.payload,
               case let .agent(question) = claudeQuestion.payload
         else {
             return XCTFail("Expected agent preview payloads")
         }
 
-        XCTAssertEqual(direct.provider, .claude)
-        XCTAssertEqual(direct.providerName, "Claude")
+        XCTAssertEqual(direct.provider, .codex)
+        XCTAssertEqual(direct.providerName, "Codex")
         XCTAssertEqual(direct.statusLabel, "Needs you")
-        XCTAssertEqual(direct.displayHeadline, "Claude wants to run a command")
+        XCTAssertEqual(direct.displayHeadline, "Codex wants to run a command")
         XCTAssertEqual(
             direct.displayDetail,
             "Run xcodebuild test -project Nano.xcodeproj -scheme Nano."
         )
         XCTAssertTrue(direct.respondsThroughBridge)
+
+        XCTAssertEqual(claudePassive.provider, .claude)
+        XCTAssertFalse(claudePassive.respondsThroughBridge)
+        XCTAssertTrue(claudePassive.options.isEmpty)
 
         XCTAssertEqual(passive.provider, .gemini)
         XCTAssertEqual(passive.statusLabel, "Needs you")

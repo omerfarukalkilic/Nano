@@ -118,13 +118,13 @@ enum AgentProviderRegistry {
         AgentProviderAdapter(
             provider: .claude,
             integration: .nestedHooks,
-            // Claude's questions are answered in its terminal, where they
-            // show at once. Holding the hook for the island kept them off the
-            // terminal until the card was answered, so the island only says
-            // Claude is waiting.
-            controls: interactiveControls,
+            // Claude's approvals and questions are answered in its terminal,
+            // where they show at once. Holding the hook for the island kept
+            // them off the terminal until the card was answered, so the
+            // island only says Claude is waiting.
+            controls: observeControls,
             hooks: [
-                .init(event: "PermissionRequest", timeout: 86_400),
+                .init(event: "PermissionRequest", timeout: 5),
                 .init(event: "PreToolUse", timeout: 5, matcher: "AskUserQuestion"),
                 // Delegations, so the session a subagent starts can be folded
                 // into this one before that subagent finishes.

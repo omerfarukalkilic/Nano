@@ -724,8 +724,11 @@ final class AgentHookBridge: ObservableObject {
                 source: source,
                 sessionID: sessionID
             )
+            // The same approval already has a card, from the permission
+            // hook: Claude sends both when it asks in the terminal.
             if request.kind == .permission,
-               pending.contains(where: { $0.sessionID == sessionID && $0.kind == .permission }) {
+               pending.contains(where: { $0.sessionID == sessionID && $0.kind == .permission })
+                || sessionID.map({ sessionsWaitingOnHost[$0] == .permission }) == true {
                 return nil
             }
             // An idle prompt or a quota notice waits for the next prompt, not

@@ -107,7 +107,7 @@ final class AgentInteractionParityTests: XCTestCase {
         let bridge = AgentHookBridge()
         bridge.resolvedCardLinger = .milliseconds(50)
         let data = try JSONSerialization.data(withJSONObject: [
-            "source": "claude",
+            "source": "codex",
             "hook_pids": [2_000_000_000],
             "event": [
                 "hook_event_name": "PermissionRequest", "session_id": "claude-9", "cwd": "/tmp/Site",
@@ -243,55 +243,12 @@ final class AgentInteractionParityTests: XCTestCase {
         XCTAssertTrue(bridge.pending.isEmpty)
     }
 
-    func testClaudeQuestionIsStillAnsweredThroughUpdatedInput() async throws {
-        let bridge = AgentHookBridge()
-        let input: [String: Any] = ["questions": [[
-            "question": "Ship now?", "header": "Release",
-            "options": [["label": "Yes"], ["label": "No"]],
-        ]]]
-        let data = try payload(source: "claude", [
-            "hook_event_name": "PreToolUse", "session_id": "claude-1",
-            "tool_name": "AskUserQuestion", "tool_input": input,
-        ])
-
-        let reply = Task { await bridge.handle(data) }
-        let request = try await waitForPending(bridge)
-        XCTAssertEqual(request.options.map(\.label), ["Yes", "No"])
-        bridge.respond(to: request.id, choice: 1)
-
-        let answered = try object(await reply.value)
-        let output = try XCTUnwrap(answered["hookSpecificOutput"] as? [String: Any])
-        XCTAssertEqual(output["permissionDecision"] as? String, "allow")
-        let updated = try XCTUnwrap(output["updatedInput"] as? [String: Any])
-        XCTAssertEqual(updated["answers"] as? [String: String], ["Ship now?": "No"])
-    }
-
-    func testClaudeQuestionTakesAWrittenAnswer() async throws {
-        let bridge = AgentHookBridge()
-        let input: [String: Any] = ["questions": [[
-            "question": "Ship now?", "header": "Release",
-            "options": [["label": "Yes"], ["label": "No"]],
-        ]]]
-        let data = try payload(source: "claude", [
-            "hook_event_name": "PreToolUse", "session_id": "claude-1",
-            "tool_name": "AskUserQuestion", "tool_input": input,
-        ])
-
-        let reply = Task { await bridge.handle(data) }
-        let request = try await waitForPending(bridge)
-        XCTAssertTrue(request.takesWrittenReply)
-        bridge.reply(to: request.id, text: "  After the tests pass  ")
-
-        let answered = try object(await reply.value)
-        let output = try XCTUnwrap(answered["hookSpecificOutput"] as? [String: Any])
-        XCTAssertEqual(output["permissionDecision"] as? String, "allow")
-        let updated = try XCTUnwrap(output["updatedInput"] as? [String: Any])
-        XCTAssertEqual(updated["answers"] as? [String: String], ["Ship now?": "After the tests pass"])
-    }
-
+    // The plan and permission replies below go through Codex, which still
+    // takes its approvals from the island in the same `hookSpecificOutput`
+    // shape Claude used to.
     func testPlanFeedbackDeniesWithTheWrittenMessage() async throws {
         let bridge = AgentHookBridge()
-        let data = try payload(source: "claude", [
+        let data = try payload(source: "codex", [
             "hook_event_name": "PermissionRequest", "session_id": "claude-1",
             "tool_name": "ExitPlanMode", "tool_input": ["plan": "1. Rewrite auth"],
         ])
@@ -311,7 +268,7 @@ final class AgentInteractionParityTests: XCTestCase {
     func testApprovedPlanCarriesItsInputBack() async throws {
         let bridge = AgentHookBridge()
         let input: [String: Any] = ["plan": "1. Rewrite auth", "planFilePath": "/tmp/plan.md"]
-        let data = try payload(source: "claude", [
+        let data = try payload(source: "codex", [
             "hook_event_name": "PermissionRequest", "session_id": "claude-1",
             "tool_name": "ExitPlanMode", "tool_input": input,
         ])
@@ -329,7 +286,7 @@ final class AgentInteractionParityTests: XCTestCase {
 
     func testApprovedCommandSendsNoUpdatedInput() async throws {
         let bridge = AgentHookBridge()
-        let data = try payload(source: "claude", [
+        let data = try payload(source: "codex", [
             "hook_event_name": "PermissionRequest", "session_id": "claude-1",
             "tool_name": "Bash", "tool_input": ["command": "ls"],
         ])
@@ -366,7 +323,7 @@ final class AgentInteractionParityTests: XCTestCase {
 
     func testPlainKeepPlanningSendsNoMessage() async throws {
         let bridge = AgentHookBridge()
-        let data = try payload(source: "claude", [
+        let data = try payload(source: "codex", [
             "hook_event_name": "PermissionRequest", "session_id": "claude-1",
             "tool_name": "ExitPlanMode", "tool_input": ["plan": "1. Rewrite auth"],
         ])
@@ -385,7 +342,7 @@ final class AgentInteractionParityTests: XCTestCase {
 
     func testOnlyClaudeQuestionsAndPlansTakeAWrittenReply() async throws {
         let bridge = AgentHookBridge()
-        let command = Task { await bridge.handle(try self.payload(source: "claude", [
+        let command = Task { await bridge.handle(try self.payload(source: "codex", [
             "hook_event_name": "PermissionRequest", "session_id": "claude-1",
             "tool_name": "Bash", "tool_input": ["command": "ls"],
         ])) }
@@ -487,6 +444,37 @@ final class AgentInteractionParityTests: XCTestCase {
     }
 
     // MARK: - Waiting cards
+
+    /// Claude asks in its terminal: the hook answers at once, the island
+    /// only says Claude is waiting, and the terminal's own notification for
+    /// the same prompt adds no second card.
+    func testClaudePermissionIsAnsweredInTheTerminal() async throws {
+        let adapter = try XCTUnwrap(AgentProviderRegistry.adapter(for: .claude))
+        XCTAssertFalse(adapter.controls.contains(.approvePermission))
+        XCTAssertEqual(adapter.hooks.first { $0.event == "PermissionRequest" }?.timeout, 5)
+
+        let bridge = AgentHookBridge()
+        var cards: [AgentHookBridge.PendingRequest] = []
+        bridge.didRequestAttention = { cards.append($0) }
+
+        let reply = await bridge.handle(try payload(source: "claude", [
+            "hook_event_name": "PermissionRequest", "session_id": "claude-t", "cwd": "/tmp/Site",
+            "tool_name": "Bash", "tool_input": ["command": "npm test"],
+        ]))
+        XCTAssertNil(reply)
+        XCTAssertTrue(bridge.pending.isEmpty)
+        let card = try XCTUnwrap(cards.first)
+        XCTAssertFalse(card.respondsThroughBridge)
+        XCTAssertTrue(card.options.isEmpty)
+        XCTAssertEqual(card.title, "Claude needs approval for Bash")
+        XCTAssertEqual(bridge.sessionsWaitingOnHost["claude-t"], .permission)
+
+        _ = await bridge.handle(try payload(source: "claude", [
+            "hook_event_name": "Notification", "session_id": "claude-t",
+            "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash",
+        ]))
+        XCTAssertEqual(cards.count, 1, "one card per approval")
+    }
 
     /// Kimi announces a permission prompt and takes no answer from the hook.
     func testKimiPermissionRequestIsACardAndNeverBlocks() async throws {
@@ -657,11 +645,11 @@ final class AgentInteractionParityTests: XCTestCase {
         var resumed: [String] = []
         bridge.didResumeSession = { resumed.append($0) }
 
-        _ = await bridge.handle(try payload(source: "claude", [
+        _ = await bridge.handle(try payload(source: "codex", [
             "hook_event_name": "Notification", "session_id": "claude-r",
             "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash",
         ]))
-        let data = try payload(source: "claude", [
+        let data = try payload(source: "codex", [
             "hook_event_name": "PermissionRequest", "session_id": "claude-r",
             "tool_name": "Bash", "tool_input": ["command": "npm test"],
         ])
@@ -1122,7 +1110,9 @@ final class AgentAlwaysAllowTests: XCTestCase {
     private let editSuggestion: [String: Any] = ["type": "setMode", "mode": "acceptEdits", "destination": "session"]
 
     private func payload(_ event: [String: Any]) throws -> Data {
-        try JSONSerialization.data(withJSONObject: ["source": "claude", "event": event])
+        // Codex: the encoding these replies use, now that Claude's
+        // approvals are answered in its terminal.
+        try JSONSerialization.data(withJSONObject: ["source": "codex", "event": event])
     }
 
     @MainActor
