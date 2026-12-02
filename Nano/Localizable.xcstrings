@@ -781,6 +781,16 @@
         }
       }
     },
+    "%@ · %@ tokens": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ token"
+          }
+        }
+      }
+    },
     "%@ · %lld active sessions": {
       "localizations": {
         "tr": {
@@ -1077,6 +1087,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld günlük seri"
+          }
+        }
+      }
+    },
+    "%lld days": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld gün"
           }
         }
       }
@@ -2420,6 +2440,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hesap ya da ödeme sorunu. Hesabını kontrol et."
+          }
+        }
+      }
+    },
+    "Active days": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktif gün"
           }
         }
       }
@@ -4070,6 +4100,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dahili"
+          }
+        }
+      }
+    },
+    "Busiest day": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En yoğun gün"
+          }
+        }
+      }
+    },
+    "Cache hits": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache isabeti"
           }
         }
       }
@@ -6020,6 +6070,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dashboard yerleşimi"
+          }
+        }
+      }
+    },
+    "Day": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gün"
           }
         }
       }
@@ -9246,6 +9306,16 @@
         }
       }
     },
+    "Last year": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son bir yıl"
+          }
+        }
+      }
+    },
     "Later": {
       "localizations": {
         "tr": {
@@ -10132,6 +10202,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mod"
+          }
+        }
+      }
+    },
+    "Model": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model"
           }
         }
       }
@@ -12682,6 +12762,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Başka uygulama…"
+          }
+        }
+      }
+    },
+    "Other models": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diğer modeller"
           }
         }
       }
@@ -15906,6 +15996,16 @@
         }
       }
     },
+    "Share of input read from cache, which costs a fraction of fresh input.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Girdinin cache'ten okunan payı; cache okuması yeni girdinin çok altında fiyatlanır."
+          }
+        }
+      }
+    },
     "Shift ⇧": {
       "localizations": {
         "tr": {
@@ -17082,6 +17182,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Süren Quill diktesini durdurur ve metni yapıştırır."
+          }
+        }
+      }
+    },
+    "Streak": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seri"
           }
         }
       }
@@ -18452,6 +18562,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Token"
+          }
+        }
+      }
+    },
+    "Tokens": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token"
+          }
+        }
+      }
+    },
+    "Tokens by day": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Günlük token"
           }
         }
       }
