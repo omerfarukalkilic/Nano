@@ -1,26 +1,6 @@
 import Foundation
 
-/// The Statistics window's ranges. Each counts back from today, today included.
-enum NanoStatisticsRange: Int, CaseIterable, Identifiable, Sendable {
-    case week = 7
-    case month = 30
-    case quarter = 90
-    case year = 365
-
-    var id: Int { rawValue }
-    var days: Int { rawValue }
-
-    var title: String {
-        switch self {
-        case .week: String(localized: "7 days")
-        case .month: String(localized: "30 days")
-        case .quarter: String(localized: "90 days")
-        case .year: String(localized: "1 year")
-        }
-    }
-}
-
-/// What the Statistics window shows, read from the ledger's per-day,
+/// The island usage page's statistics, read from the ledger's per-day,
 /// per-model rows. Pure: built from rows and a date, so it is tested without
 /// a ledger or a clock.
 struct NanoTokenStatistics: Equatable, Sendable {

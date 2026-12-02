@@ -105,21 +105,6 @@ struct IslandModuleView: View {
 
             Spacer(minLength: 0)
 
-            if module == .agents && viewModel.showsAgentUsageDetail {
-                Button {
-                    NotificationCenter.default.post(name: .nanoOpenStatistics, object: nil)
-                } label: {
-                    Image(systemName: "chart.bar.xaxis")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 32, height: 30)
-                        .foregroundStyle(.white.opacity(0.62))
-                        .nanoHoverCapsule()
-                }
-                .buttonStyle(.nanoPress)
-                .help(String(localized: "Open Statistics"))
-                .accessibilityLabel(String(localized: "Open Statistics"))
-            }
-
             if module == .agents {
                 Button {
                     withAnimation(.snappy(duration: 0.24)) {

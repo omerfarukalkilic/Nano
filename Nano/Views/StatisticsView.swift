@@ -1,79 +1,20 @@
 import Charts
 import SwiftUI
 
-/// The Statistics window: where the tokens went over days to a year, by
-/// model and by agent. Reads the same ledger as the island's usage page.
-struct StatisticsView: View {
-    @ObservedObject var ledger: TokenLedger
-    @AppStorage("statistics.range") private var rangeDays = NanoStatisticsRange.month.rawValue
+// The island usage page's statistics: a row of facts, tokens by day per
+// model, and a year of days. Built from `NanoTokenStatistics`.
 
-    private var range: NanoStatisticsRange {
-        NanoStatisticsRange(rawValue: rangeDays) ?? .month
-    }
+/// Four small facts under the usage headline.
+struct UsageStatTiles: View {
+    let stats: NanoTokenStatistics
 
     var body: some View {
-        let stats = NanoTokenStatistics.make(rows: ledger.rows.values, days: range.days, name: AgentModuleView.modelName)
-        // The heatmap always shows the year, whatever the range.
-        let year = range == .year ? stats : NanoTokenStatistics.make(
-            rows: ledger.rows.values, days: NanoStatisticsRange.year.days, name: AgentModuleView.modelName
-        )
-
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                header
-                if let catchUp = ledger.catchUp {
-                    ProgressView(value: catchUp.fraction) {
-                        Text("Reading past sessions. Totals are still climbing.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                tiles(stats)
-                section("Tokens by day") { dailyChart(stats) }
-                section("Last year") { StatisticsHeatmap(days: year.days) }
-                HStack(alignment: .top, spacing: 22) {
-                    section("Agents") { agents(stats) }
-                    section("Models") { models(stats) }
-                }
-                Text("Cost is an API-equivalent estimate, not your subscription bill.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(28)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(minWidth: 760, minHeight: 600)
-    }
-
-    // MARK: Header
-
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("Statistics")
-                .font(.system(size: 22, weight: .semibold))
-            Spacer()
-            Picker("Range", selection: $rangeDays) {
-                ForEach(NanoStatisticsRange.allCases) { Text($0.title).tag($0.rawValue) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-        }
-    }
-
-    private func tiles(_ stats: NanoTokenStatistics) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
-            tile("Tokens", AgentModuleView.compact(stats.counts.total))
-            tile(
-                "API value",
-                AgentModuleView.money(stats.costNanos) + (stats.unpricedModels.isEmpty ? "" : "+"),
-                help: stats.unpricedModels.isEmpty ? nil : String(localized: "Some models have no published rate; their tokens are counted, their cost is not.")
-            )
-            tile("Active days", "\(stats.activeDays) / \(range.days)")
+        HStack(spacing: 6) {
+            tile("Active days", "\(stats.activeDays)/\(stats.days.count)")
             tile(
                 "Busiest day",
                 stats.busiestDay.map { AgentModuleView.compact($0.counts.total) } ?? "—",
-                footnote: stats.busiestDay.map { $0.date.formatted(.dateTime.day().month(.abbreviated)) }
+                help: stats.busiestDay.map { $0.date.formatted(.dateTime.day().month(.abbreviated)) }
             )
             tile(
                 "Cache hits",
@@ -84,38 +25,31 @@ struct StatisticsView: View {
         }
     }
 
-    private func tile(_ title: LocalizedStringKey, _ value: String, footnote: String? = nil, help: String? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func tile(_ title: LocalizedStringKey, _ value: String, help: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(value)
-                    .font(.system(size: 22, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                if let footnote {
-                    Text(footnote)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.45))
+                .lineLimit(1)
+            Text(value)
+                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.92))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .help(help ?? "")
     }
+}
 
-    private func section<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.headline)
-            content()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    // MARK: Chart
+/// Tokens by day, stacked by model: the heaviest models in colour, the rest
+/// grey.
+struct UsageModelChart: View {
+    let stats: NanoTokenStatistics
 
     private struct Bar: Identifiable {
         let date: Date
@@ -124,40 +58,63 @@ struct StatisticsView: View {
         var id: String { "\(date.timeIntervalSince1970)|\(model)" }
     }
 
-    @ViewBuilder
-    private func dailyChart(_ stats: NanoTokenStatistics) -> some View {
+    var body: some View {
         let bars = stats.days.flatMap { day in
             stats.chartModels.compactMap { model in
                 day.models[model].flatMap { $0 > 0 ? Bar(date: day.date, model: model, tokens: $0) : nil }
             }
         }
-        if bars.isEmpty {
-            Text("No token history for this range")
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 180)
-        } else {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Tokens by day")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.5))
             Chart(bars) { bar in
                 BarMark(
                     x: .value("Day", bar.date, unit: .day),
                     y: .value("Tokens", bar.tokens)
                 )
                 .foregroundStyle(by: .value("Model", bar.model))
+                .cornerRadius(2)
             }
             .chartForegroundStyleScale(domain: stats.chartModels, range: Self.palette(stats.chartModels.count))
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                    AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                        .foregroundStyle(.white.opacity(0.4))
+                }
+            }
             .chartYAxis {
-                AxisMarks { value in
-                    AxisGridLine()
+                AxisMarks(values: .automatic(desiredCount: 3)) { value in
+                    AxisGridLine().foregroundStyle(.white.opacity(0.08))
                     AxisValueLabel {
-                        if let tokens = value.as(Int.self) { Text(AgentModuleView.compact(tokens)) }
+                        if let tokens = value.as(Int.self) {
+                            Text(AgentModuleView.compact(tokens)).foregroundStyle(.white.opacity(0.4))
+                        }
                     }
                 }
             }
-            .chartLegend(position: .bottom, alignment: .leading)
-            .frame(height: 220)
+            .chartLegend(.hidden)
+            .frame(height: 96)
+            legend
         }
     }
 
-    /// Distinct hues for the chart's models, the last one ("Other") grey.
+    private var legend: some View {
+        let colors = Self.palette(stats.chartModels.count)
+        return NanoFlowLayout(spacing: 10) {
+            ForEach(Array(stats.chartModels.enumerated()), id: \.element) { index, model in
+                HStack(spacing: 4) {
+                    Circle().fill(colors[index]).frame(width: 6, height: 6)
+                    Text(model)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+            }
+        }
+    }
+
+    /// Distinct hues for the chart's models; "Other models", when there is
+    /// one, is grey.
     static func palette(_ count: Int) -> [Color] {
         let hues: [Color] = [
             Color(red: 0.36, green: 0.55, blue: 0.98), Color(red: 0.95, green: 0.55, blue: 0.25),
@@ -169,72 +126,10 @@ struct StatisticsView: View {
         if count > 5 { colors[count - 1] = .gray }
         return colors
     }
-
-    // MARK: Breakdowns
-
-    /// What is known of the cost, with a "+" when part of it has no rate;
-    /// "Unpriced" only when none of it does.
-    static func cost(_ share: NanoTokenStatistics.Share) -> String {
-        if share.priced { return AgentModuleView.money(share.costNanos) }
-        return share.costNanos > 0 ? AgentModuleView.money(share.costNanos) + "+" : String(localized: "Unpriced")
-    }
-
-    @ViewBuilder
-    private func agents(_ stats: NanoTokenStatistics) -> some View {
-        let total = max(stats.counts.total, 1)
-        if stats.providers.isEmpty {
-            Text("—").foregroundStyle(.secondary)
-        }
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(stats.providers) { share in
-                let provider = AgentProviderID(rawValue: share.name)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(provider?.title ?? share.name)
-                        Spacer()
-                        Text(AgentModuleView.compact(share.counts.total))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                        Text(Self.cost(share))
-                            .monospacedDigit()
-                            .frame(minWidth: 64, alignment: .trailing)
-                    }
-                    GeometryReader { proxy in
-                        Capsule()
-                            .fill(provider?.accentColor ?? .gray)
-                            .frame(width: max(3, proxy.size.width * Double(share.counts.total) / Double(total)))
-                    }
-                    .frame(height: 5)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func models(_ stats: NanoTokenStatistics) -> some View {
-        if stats.models.isEmpty {
-            Text("—").foregroundStyle(.secondary)
-        }
-        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
-            ForEach(stats.models.prefix(10)) { share in
-                GridRow {
-                    Text(share.name)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(AgentModuleView.compact(share.counts.total))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .gridColumnAlignment(.trailing)
-                    Text(Self.cost(share))
-                        .monospacedDigit()
-                        .gridColumnAlignment(.trailing)
-                }
-            }
-        }
-    }
 }
 
-/// A year of days as week columns, darker for heavier days.
+/// A year of days as week columns, brighter for heavier days. Cells size
+/// themselves to the width they are given.
 struct StatisticsHeatmap: View {
     let days: [NanoTokenStatistics.Day]
 
@@ -245,31 +140,44 @@ struct StatisticsHeatmap: View {
         let lead = days.first.map { (calendar.component(.weekday, from: $0.date) - calendar.firstWeekday + 7) % 7 } ?? 0
         let cells: [NanoTokenStatistics.Day?] = Array(repeating: nil, count: lead) + days.map { $0 }
         let weeks = stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<min($0 + 7, cells.count)]) }
+        let gap: CGFloat = 2
 
-        HStack(alignment: .top, spacing: 3) {
-            ForEach(weeks.indices, id: \.self) { column in
-                VStack(spacing: 3) {
-                    ForEach(weeks[column].indices, id: \.self) { row in
-                        cell(weeks[column][row], peak: peak)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Last year")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.5))
+            GeometryReader { proxy in
+                let side = max(3, (proxy.size.width - gap * CGFloat(weeks.count - 1)) / CGFloat(max(weeks.count, 1)))
+                HStack(alignment: .top, spacing: gap) {
+                    ForEach(weeks.indices, id: \.self) { column in
+                        VStack(spacing: gap) {
+                            ForEach(weeks[column].indices, id: \.self) { row in
+                                cell(weeks[column][row], peak: peak, side: side)
+                            }
+                        }
                     }
                 }
             }
+            .frame(height: heatmapHeight)
         }
     }
 
+    /// Seven rows of cells as wide as the island's usage page allows.
+    private var heatmapHeight: CGFloat { 7 * 7.5 + 6 * 2 }
+
     @ViewBuilder
-    private func cell(_ day: NanoTokenStatistics.Day?, peak: Double) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 2, style: .continuous)
+    private func cell(_ day: NanoTokenStatistics.Day?, peak: Double, side: CGFloat) -> some View {
+        let size = min(side, 7.5)
         if let day {
             let tokens = day.counts.total
-            shape
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                 .fill(tokens == 0 || peak == 0
-                      ? AnyShapeStyle(.quaternary)
-                      : AnyShapeStyle(Color.accentColor.opacity(0.25 + 0.75 * sqrt(Double(tokens) / peak))))
-                .frame(width: 11, height: 11)
+                      ? Color.white.opacity(0.07)
+                      : Color(red: 0.36, green: 0.55, blue: 0.98).opacity(0.3 + 0.7 * sqrt(Double(tokens) / peak)))
+                .frame(width: size, height: size)
                 .help("\(day.date.formatted(date: .abbreviated, time: .omitted)) · \(AgentModuleView.compact(tokens)) tokens")
         } else {
-            Color.clear.frame(width: 11, height: 11)
+            Color.clear.frame(width: size, height: size)
         }
     }
 }

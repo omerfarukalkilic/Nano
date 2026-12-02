@@ -64,8 +64,6 @@ final class NanoAppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var menuBarIconObserver: AnyCancellable?
     private var settingsWindow: NSWindow?
-    private var statisticsWindow: NSWindow?
-    private var statisticsObserver: NSObjectProtocol?
     private var onboardingStage: OnboardingStage?
     private var monitoringStarted = false
     private var settingsObserver: NSObjectProtocol?
@@ -173,14 +171,6 @@ final class NanoAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        statisticsObserver = NotificationCenter.default.addObserver(
-            forName: .nanoOpenStatistics,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.openStatistics() }
-        }
-
         onboardingObserver = NotificationCenter.default.addObserver(
             forName: .nanoReplayOnboarding,
             object: nil,
@@ -233,14 +223,11 @@ final class NanoAppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    /// `nano://cue/...` goes to Cue; `nano://statistics` opens Statistics;
-    /// `nano://quill/toggle` and friends go to Quill (see
-    /// `VoiceDictationRemoteControl`).
+    /// `nano://cue/...` goes to Cue; `nano://quill/toggle` and friends go to
+    /// Quill (see `VoiceDictationRemoteControl`).
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
-            if url.scheme == "nano", url.host == "statistics" {
-                openStatistics()
-            } else if CueLink.isCueLink(url) {
+            if CueLink.isCueLink(url) {
                 if MCPOAuthCallbacks.shared.handle(url) { continue }
                 if let id = CueLink.cueID(from: url) { viewModel.openCue(id) }
             } else {
@@ -255,9 +242,6 @@ final class NanoAppDelegate: NSObject, NSApplicationDelegate {
         TokenLedger.flushPendingSave()
         if let settingsObserver {
             NotificationCenter.default.removeObserver(settingsObserver)
-        }
-        if let statisticsObserver {
-            NotificationCenter.default.removeObserver(statisticsObserver)
         }
         if let onboardingObserver {
             NotificationCenter.default.removeObserver(onboardingObserver)
@@ -325,17 +309,12 @@ final class NanoAppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(withTitle: String(localized: "Open Nano"), action: #selector(toggleDashboard), keyEquivalent: "")
         menu.addItem(withTitle: String(localized: "Settings…"), action: #selector(openSettingsFromMenu), keyEquivalent: ",")
-        menu.addItem(withTitle: String(localized: "Statistics…"), action: #selector(openStatisticsFromMenu), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: String(localized: "Check for Updates…"), action: #selector(checkForUpdates), keyEquivalent: "")
         menu.addItem(withTitle: String(localized: "Report a Bug…"), action: #selector(reportBug), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: String(localized: "Quit Nano"), action: #selector(quitNano), keyEquivalent: "q")
         menu.items.forEach { $0.target = self }
-    }
-
-    @objc private func openStatisticsFromMenu() {
-        openStatistics()
     }
 
     @objc private func downloadUpdate() {
@@ -482,33 +461,6 @@ final class NanoAppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
-    /// A normal, resizable window: the island collapses and the app shows in
-    /// the Dock while it is open, as for Settings.
-    private func openStatistics() {
-        viewModel.collapseIncludingPinned()
-        let window: NSWindow
-        if let statisticsWindow {
-            window = statisticsWindow
-        } else {
-            window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 860, height: 760),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                backing: .buffered,
-                defer: false
-            )
-            window.title = String(localized: "Nano Statistics")
-            window.isReleasedWhenClosed = false
-            window.delegate = self
-            window.contentView = NSHostingView(rootView: StatisticsView(ledger: viewModel.tokenLedger))
-            window.setFrameAutosaveName("NanoStatistics")
-            if !window.setFrameUsingName("NanoStatistics") { window.center() }
-            statisticsWindow = window
-        }
-        NanoActivationPolicyController.shared.beginTemporaryRegularPresentation("statistics")
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-    }
-
     private func startAmbientMonitoringIfNeeded() {
         guard !monitoringStarted else { return }
         monitoringStarted = true
@@ -616,10 +568,6 @@ final class SettingsHostingView<Content: View>: NSHostingView<Content> {
 
 extension NanoAppDelegate: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
-        if let window = notification.object as? NSWindow, window === statisticsWindow {
-            NanoActivationPolicyController.shared.endTemporaryRegularPresentation("statistics")
-            return
-        }
         guard notification.object is NSWindow, onboardingStage == nil else { return }
         NanoActivationPolicyController.shared.setSettingsVisible(false)
     }
@@ -627,7 +575,6 @@ extension NanoAppDelegate: NSWindowDelegate {
 
 extension Notification.Name {
     static let nanoOpenSettings = Notification.Name("Nano.openSettings")
-    static let nanoOpenStatistics = Notification.Name("Nano.openStatistics")
     static let nanoPreviewNotification = Notification.Name("Nano.previewNotification")
     static let nanoReplayOnboarding = Notification.Name("Nano.replayOnboarding")
 }

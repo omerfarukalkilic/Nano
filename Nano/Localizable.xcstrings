@@ -2102,32 +2102,12 @@
         }
       }
     },
-    "1 year": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1 yıl"
-          }
-        }
-      }
-    },
     "3 left": {
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
             "value": "3 kaldı"
-          }
-        }
-      }
-    },
-    "30 days": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "30 gün"
           }
         }
       }
@@ -2143,27 +2123,7 @@
         }
       }
     },
-    "7 days": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "7 gün"
-          }
-        }
-      }
-    },
     "84%": {},
-    "90 days": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "90 gün"
-          }
-        }
-      }
-    },
     "99 languages": {
       "localizations": {
         "tr": {
@@ -2370,16 +2330,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "API token"
-          }
-        }
-      }
-    },
-    "API value": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "API değeri"
           }
         }
       }
@@ -5800,16 +5750,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "FluidAudio üzerinden Core ML (Neural Engine)"
-          }
-        }
-      }
-    },
-    "Cost is an API-equivalent estimate, not your subscription bill.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Maliyet, API fiyatıyla yapılmış bir tahmindir; abonelik faturan değildir."
           }
         }
       }
@@ -10276,16 +10216,6 @@
         }
       }
     },
-    "Models": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modeller"
-          }
-        }
-      }
-    },
     "Month": {
       "localizations": {
         "tr": {
@@ -10622,16 +10552,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nano Ayarları"
-          }
-        }
-      }
-    },
-    "Nano Statistics": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nano İstatistikleri"
           }
         }
       }
@@ -12476,16 +12396,6 @@
         }
       }
     },
-    "Open Statistics": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İstatistikleri aç"
-          }
-        }
-      }
-    },
     "Open System Settings": {
       "localizations": {
         "tr": {
@@ -14156,16 +14066,6 @@
         }
       }
     },
-    "Range": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aralık"
-          }
-        }
-      }
-    },
     "Raycast, Alfred, Stream Deck and the Shortcuts app can open these links.": {
       "localizations": {
         "tr": {
@@ -14242,16 +14142,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dosyalar okunuyor"
-          }
-        }
-      }
-    },
-    "Reading past sessions. Totals are still climbing.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Geçmiş oturumlar okunuyor. Toplamlar hâlâ artıyor."
           }
         }
       }
@@ -16856,16 +16746,6 @@
         }
       }
     },
-    "Some models have no published rate; their tokens are counted, their cost is not.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bazı modellerin yayımlanmış fiyatı yok; token'ları sayılıyor ama maliyetleri sayılmıyor."
-          }
-        }
-      }
-    },
     "Songs from Spotify or Apple Music show here": {
       "localizations": {
         "tr": {
@@ -17182,26 +17062,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yapılacak işleri, prompt'ları ve ekran görüntülerini proje bazında biriktir."
-          }
-        }
-      }
-    },
-    "Statistics": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İstatistikler"
-          }
-        }
-      }
-    },
-    "Statistics…": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İstatistikler…"
           }
         }
       }

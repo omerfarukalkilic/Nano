@@ -89,3 +89,18 @@ final class TokenStatisticsTests: XCTestCase {
         XCTAssertEqual(make([], days: 7).streak, 0)
     }
 }
+
+@MainActor
+final class UsageStatisticsRangeTests: XCTestCase {
+    func testThePickersRangesBecomeDays() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Istanbul")!
+        calendar.firstWeekday = 2
+        // Wednesday 2 December 2026.
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 15))!
+        XCTAssertEqual(AgentUsageDetailView.statisticsDays(for: .today, now: now, calendar: calendar), 1)
+        XCTAssertEqual(AgentUsageDetailView.statisticsDays(for: .week, now: now, calendar: calendar), 3)
+        XCTAssertEqual(AgentUsageDetailView.statisticsDays(for: .month, now: now, calendar: calendar), 2)
+        XCTAssertEqual(AgentUsageDetailView.statisticsDays(for: .lifetime, now: now, calendar: calendar), 365)
+    }
+}

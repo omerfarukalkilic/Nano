@@ -3385,14 +3385,26 @@ struct AgentUsageDetailView: View {
         let totals = ledger.totals(for: window)
         let groups = NanoTokenProviderGroup.grouping(ledger.modelBreakdown(for: window))
         let totalCost = max(groups.reduce(0) { $0 + $1.costNanos }, 1)
+        let stats = NanoTokenStatistics.make(
+            rows: ledger.rows.values, days: Self.statisticsDays(for: window), name: AgentModuleView.modelName
+        )
 
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 headline(totals)
                     .nanoRevealRow(0)
                 if window != .today {
-                    dailyBars
+                    UsageStatTiles(stats: stats)
                         .nanoRevealRow(1)
+                    // A year of days reads better as a calendar than as
+                    // 365 thin bars.
+                    if window == .lifetime {
+                        StatisticsHeatmap(days: stats.days)
+                            .nanoRevealRow(1)
+                    } else if stats.counts.total > 0 {
+                        UsageModelChart(stats: stats)
+                            .nanoRevealRow(1)
+                    }
                 }
                 if groups.contains(where: { $0.costNanos > 0 }) {
                     partitionBar(groups, total: totalCost)
@@ -3458,57 +3470,19 @@ struct AgentUsageDetailView: View {
         }
     }
 
-    /// Daily spend for the last two weeks (after 21st's "Revenue Bars"):
-    /// today in white, earlier days quiet. Labelled with its own span and end
-    /// dates because it does not follow the range picker.
-    private var dailyBars: some View {
-        let days = ledger.dailyCost(days: 14)
-        let peakCost = days.map(\.costNanos).max() ?? 0
-        let peak = max(peakCost, 1)
-        let peakIndex = days.firstIndex { $0.costNanos == peakCost && peakCost > 0 }
-        return VStack(alignment: .leading, spacing: 5) {
-            Text("Last 14 days")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.5))
-            HStack(alignment: .bottom, spacing: 5) {
-                ForEach(Array(days.enumerated()), id: \.element.day) { index, day in
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(index == days.count - 1 ? Color.white : .white.opacity(0.22))
-                        .frame(height: max(3, 44 * CGFloat(day.costNanos) / CGFloat(peak)))
-                        .frame(maxWidth: .infinity)
-                        .overlay(alignment: .top) {
-                            // The busiest day carries its amount, so the scale
-                            // has a number without an axis.
-                            if index == peakIndex {
-                                Text(AgentModuleView.money(day.costNanos))
-                                    .font(.system(size: 9.5, weight: .semibold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.white.opacity(0.7))
-                                    .fixedSize()
-                                    .offset(y: -14)
-                            }
-                        }
-                        .help("\(Self.dayLabel(day.day)): \(AgentModuleView.money(day.costNanos))")
-                }
-            }
-            .frame(height: 44, alignment: .bottom)
-            .padding(.top, 14)
-            HStack {
-                Text(days.first.map { Self.dayLabel($0.day) } ?? "")
-                Spacer()
-                Text("Today")
-            }
-            .font(.system(size: 10))
-            .foregroundStyle(.white.opacity(0.38))
+    /// Days the statistics cover: the picker's calendar range so far, and
+    /// for Lifetime the last year, which the heatmap shows.
+    static func statisticsDays(for window: NanoTokenWindow, now: Date = Date(), calendar: Calendar = .current) -> Int {
+        let today = calendar.startOfDay(for: now)
+        let start: Date?
+        switch window {
+        case .today: return 1
+        case .week: start = calendar.dateInterval(of: .weekOfYear, for: now)?.start
+        case .month: start = calendar.dateInterval(of: .month, for: now)?.start
+        case .lifetime: return 365
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Daily cost for the last 14 days")
-    }
-
-    /// "Sep 11" from a ledger day key.
-    private static func dayLabel(_ day: String) -> String {
-        guard let date = TokenLedger.date(fromDay: day) else { return day }
-        return date.formatted(.dateTime.month(.abbreviated).day())
+        guard let start else { return 1 }
+        return (calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: today).day ?? 0) + 1
     }
 
     /// Where the money goes, one segment per CLI (after 21st's "Partition
