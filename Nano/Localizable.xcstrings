@@ -811,6 +811,16 @@
         }
       }
     },
+    "%@ · Answer in the terminal": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Terminalde cevapla"
+          }
+        }
+      }
+    },
     "%@ · Right-click to change": {
       "localizations": {
         "tr": {
@@ -19598,6 +19608,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yanıtın bekleniyor"
+          }
+        }
+      }
+    },
+    "Waiting for your answer in the terminal": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminalde cevabını bekliyor"
           }
         }
       }
