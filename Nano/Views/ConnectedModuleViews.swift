@@ -3724,9 +3724,6 @@ struct NanoShimmerText: View {
     }
 }
 
-/// A new agent reply writes itself in word by word, newest words fading up.
-/// Only a change animates: the first appearance, and Reduce Motion, show the
-/// whole reply at once. About 40 steps per reply, then it sits still.
 /// The newest reply: eight lines, with Show more when the whole reply is
 /// longer or has lines of its own. Expanded, it is the reply as written
 /// (markdown stripped), up to `AgentConversationTurn.readableReplyLimit`.
@@ -3766,6 +3763,9 @@ struct ExpandableAgentReply: View {
     }
 }
 
+/// A new agent reply writes itself in word by word, newest words fading up.
+/// Only a change animates: the first appearance, and Reduce Motion, show the
+/// whole reply at once. About 40 steps per reply, then it sits still.
 struct NanoStreamingText: View {
     let text: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

@@ -2086,6 +2086,14 @@ final class AgentHookBridge: ObservableObject {
     /// entries in a user's config forever.
     nonisolated static let bridgeMarker = "nano-agent-bridge"
 
+    /// Subagent lifecycle events, by name or by the `agent_id` Claude Code
+    /// adds to them.
+    nonisolated static func isSubagentEvent(name: String, event: [String: Any]) -> Bool {
+        if event["agent_id"] != nil { return true }
+        return ["subagentstart", "subagentstop", "subagentend", "subagent_stop", "subagent_end"]
+            .contains(name.lowercased())
+    }
+
     /// Takes Nano back out of every file `installHooks()` writes to.
     ///
     /// Surgical rather than restore-from-backup. These files are shared with
@@ -2095,14 +2103,6 @@ final class AgentHookBridge: ObservableObject {
     /// command names the bridge are dropped, and a file holding nothing of
     /// Nano's is not rewritten at all — not even its mtime moves.
     /// Every agent Nano can hook into.
-    /// Subagent lifecycle events, by name or by the `agent_id` Claude Code
-    /// adds to them.
-    nonisolated static func isSubagentEvent(name: String, event: [String: Any]) -> Bool {
-        if event["agent_id"] != nil { return true }
-        return ["subagentstart", "subagentstop", "subagentend", "subagent_stop", "subagent_end"]
-            .contains(name.lowercased())
-    }
-
     nonisolated static let hookableProviders: [AgentProviderID] = [.claude, .codex, .gemini, .cursor, .kimi, .pi, .grok, .opencode, .devin]
 
     /// Removes Nano's hooks for the given agents, or for all of them.

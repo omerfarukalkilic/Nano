@@ -561,7 +561,6 @@ struct AgentConversationTurn: Equatable, Sendable {
         turns[turns.count - 1].tools[kind, default: 0] += 1
     }
 
-    /// Parsers collect raw text; only the turns that are kept get cleaned.
     /// The newest reply as lines, for reading in full on the session.
     static let readableReplyLimit = 4000
     static let fullReplyLimit = 8000
@@ -570,6 +569,7 @@ struct AgentConversationTurn: Equatable, Sendable {
         raw.flatMap { AgentSessionPromptSummary.agentExcerpt($0, limit: readableReplyLimit, separator: "\n") }
     }
 
+    /// Parsers collect raw text; only the turns that are kept get cleaned.
     static func finalized(_ turns: [AgentConversationTurn]) -> [AgentConversationTurn] {
         let kept = turns.suffix(limit)
         return kept.enumerated().compactMap { index, turn in
