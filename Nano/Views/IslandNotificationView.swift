@@ -1958,6 +1958,8 @@ private struct ScrollForTheRestHint: ViewModifier {
     let inset: CGFloat
     @State private var atEnd = false
 
+    private var showsHint: Bool { shows && !atEnd }
+
     func body(content: Content) -> some View {
         Group {
             if #available(macOS 15.0, *) {
@@ -1970,14 +1972,21 @@ private struct ScrollForTheRestHint: ViewModifier {
                 content
             }
         }
+        // The text runs out under the hint instead of colliding with it.
+        .mask {
+            VStack(spacing: 0) {
+                Rectangle()
+                LinearGradient(colors: [.black, .black.opacity(showsHint ? 0 : 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: Self.clearance)
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
-            if shows, !atEnd {
+            if showsHint {
                 Text("Scroll for the rest")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.7))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(.black.opacity(0.75), in: Capsule())
                     .padding(inset)
                     .allowsHitTesting(false)
                     .transition(.opacity)
