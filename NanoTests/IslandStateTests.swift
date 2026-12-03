@@ -4525,6 +4525,29 @@ final class IslandStateTests: XCTestCase {
         )
     }
 
+    func testCodexGoalCountsAsRunningOnlyWhileActive() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NanoCodexGoals-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let database = directory.appendingPathComponent("goals_1.sqlite")
+
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(database.path, &db), SQLITE_OK)
+        let sql = """
+        CREATE TABLE thread_goals (thread_id TEXT PRIMARY KEY NOT NULL, goal_id TEXT NOT NULL,
+            objective TEXT NOT NULL, status TEXT NOT NULL);
+        INSERT INTO thread_goals VALUES ('running', 'g1', 'Ship it', 'active');
+        INSERT INTO thread_goals VALUES ('done', 'g2', 'Ship it', 'complete');
+        """
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(db)
+
+        XCTAssertTrue(AgentCodexGoals.isActive(threadID: "running", databaseURL: database))
+        XCTAssertFalse(AgentCodexGoals.isActive(threadID: "done", databaseURL: database))
+        XCTAssertFalse(AgentCodexGoals.isActive(threadID: "no-goal", databaseURL: database))
+    }
+
     func testCodexSubagentTranscriptIsNotExposedAsATopLevelSession() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("NanoCodexSubagent-\(UUID().uuidString)", isDirectory: true)
