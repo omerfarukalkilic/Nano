@@ -188,8 +188,9 @@ enum AgentSessionJump {
         let destination = host(for: session)
         let bundleID: String? = switch destination {
         case .app: session.hostBundleID
-        // The terminal that is actually running, not Apple's by name.
-        case .terminal: runningTerminal(for: session)
+        // The terminal that is actually running, not Apple's by name. Rows
+        // draw this on every render, so no window-list lookup here.
+        case .terminal: runningTerminal(for: session, byWindowOrder: false)
         default: nil
         }
         guard let bundleID, let url = applicationURL(bundleID: bundleID)
@@ -564,26 +565,28 @@ enum AgentSessionJump {
     ) {
         // Before anything activates: the island may hold the keyboard.
         NotificationCenter.default.post(name: .nanoIslandReleasesKeyboard, object: nil)
-        // An agent started before Nano's hooks never reports its app or tab;
-        // its process still carries them.
-        let session = AgentProcessProbe.enriched(reported)
-        let triesCmux = CmuxSessionJump.shouldTry(session)
-        // tmux runs inside a terminal, so it goes before the terminal's own
-        // tab: the IDs a terminal exported to the tmux server may be stale.
-        let triesTmux = TmuxSessionJump.shouldTry(session)
-        let triesITerm = !triesTmux && ITermSessionJump.shouldTry(session)
-        let triesWarp = !triesTmux && WarpSessionJump.shouldTry(session)
-        guard triesCmux || triesTmux || triesITerm || triesWarp else {
-            openInHost(session, completion: reportResult)
-            return
-        }
-        // These know the exact tab or pane. When none holds this session,
-        // or it refuses Nano, the usual host routing still applies.
         Task { @MainActor in
+            // An agent started before Nano's hooks never reports its app or
+            // tab; its process still carries them. Reading every process stays
+            // off the main thread.
+            let session = AgentProcessProbe.needsProbe(reported)
+                ? await Task.detached(priority: .userInitiated) { AgentProcessProbe.enriched(reported) }.value
+                : reported
+            let triesCmux = CmuxSessionJump.shouldTry(session)
+            // The IDs iTerm2 and Warp exported into a tmux server may be stale,
+            // so a session in tmux never uses them.
+            let triesTmux = TmuxSessionJump.shouldTry(session)
+            let triesITerm = !triesTmux && ITermSessionJump.shouldTry(session)
+            let triesWarp = !triesTmux && WarpSessionJump.shouldTry(session)
+            // These know the exact tab or pane. When none holds this session,
+            // or it refuses Nano, the usual host routing still applies.
+            // tmux runs inside a tab, so its pane is selected first and cmux,
+            // when it hosts that tab, brings the tab forward after.
+            let tmuxSelected = triesTmux ? await TmuxSessionJump.focus(session) : false
             if triesCmux,
                await CmuxSessionJump.focus(sessionID: session.id, reported: session.cmuxLocation) {
                 reportResult(.opened)
-            } else if triesTmux, await TmuxSessionJump.focus(session) {
+            } else if tmuxSelected {
                 reportResult(.opened)
             } else if triesITerm, await ITermSessionJump.focus(session) {
                 reportResult(.opened)
@@ -1007,13 +1010,15 @@ enum AgentSessionJump {
     }
 
     /// The terminal the session runs in when that is known and running,
-    /// else the running terminal whose window is in front.
-    static func runningTerminal(for session: AgentSession) -> String? {
+    /// else the running terminal whose window is in front (or, for labels,
+    /// the first running one on the list).
+    static func runningTerminal(for session: AgentSession, byWindowOrder: Bool = true) -> String? {
         if let reported = session.hostBundleID?.lowercased(),
            let known = terminalBundleIDs.first(where: { $0.lowercased() == reported }),
            isRunning(bundleID: known) {
             return known
         }
+        guard byWindowOrder else { return terminalBundleIDs.first(where: isRunning(bundleID:)) }
         return frontmostRunningTerminal()
     }
 

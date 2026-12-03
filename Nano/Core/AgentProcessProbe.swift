@@ -20,6 +20,7 @@ enum AgentProcessProbe {
         var executable: String
         var arguments: [String]
         var environment: [String: String]
+        var startedAt: Date? = nil
     }
 
     /// Fills in where the session lives when its hooks never said so.
@@ -82,15 +83,31 @@ enum AgentProcessProbe {
         return candidates.contains { names.contains(URL(fileURLWithPath: $0).lastPathComponent) }
     }
 
-    /// Picks the one process that can be this session.
-    static func choose(_ candidates: [AgentProcess], sessionID: String) -> AgentProcess? {
-        if candidates.count == 1 { return candidates[0] }
+    /// Picks the one process that can be this session. One naming the
+    /// session on its command line wins. A lone process that doesn't is only
+    /// taken when it was already running as the session began; one started
+    /// later belongs to a newer session in the same folder.
+    static func choose(
+        _ candidates: [AgentProcess],
+        sessionID: String,
+        sessionStartedAt: Date? = nil
+    ) -> AgentProcess? {
         let naming = candidates.filter { $0.arguments.contains(sessionID) }
-        return naming.count == 1 ? naming[0] : nil
+        if naming.count == 1 { return naming[0] }
+        guard candidates.count == 1, let only = candidates.first else { return nil }
+        if let sessionStartedAt, let processStartedAt = only.startedAt,
+           processStartedAt > sessionStartedAt.addingTimeInterval(30) {
+            return nil
+        }
+        return only
     }
 
     private static func agentProcess(for session: AgentSession, folder: String) -> AgentProcess? {
-        let target = URL(fileURLWithPath: folder).standardizedFileURL.resolvingSymlinksInPath().path
+        // Resolved the way the kernel reports a working directory
+        // (`/private/tmp`, not Foundation's `/tmp`).
+        guard let resolved = realpath(folder, nil) else { return nil }
+        let target = String(cString: resolved)
+        free(resolved)
         let names = processNames(for: session.provider)
         let ownUID = getuid()
         var candidates: [AgentProcess] = []
@@ -98,13 +115,14 @@ enum AgentProcessProbe {
             // Cheap checks first: owner and working directory, then argv.
             guard uid(of: pid) == ownUID,
                   let cwd = workingDirectory(of: pid),
-                  URL(fileURLWithPath: cwd).standardizedFileURL.resolvingSymlinksInPath().path == target,
+                  // The kernel reports the real path, so only the target is resolved.
+                  cwd == target,
                   let process = arguments(of: pid),
                   matches(process, names: names)
             else { continue }
             candidates.append(process)
         }
-        return choose(candidates, sessionID: session.id)
+        return choose(candidates, sessionID: session.id, sessionStartedAt: session.startedAt)
     }
 
     // MARK: libproc / sysctl
@@ -125,6 +143,13 @@ enum AgentProcessProbe {
         let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else { return nil }
         return info.pbsi_uid
+    }
+
+    private static func startTime(of pid: pid_t) -> Date? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec))
     }
 
     private static func workingDirectory(of pid: pid_t) -> String? {
@@ -187,6 +212,12 @@ enum AgentProcessProbe {
             guard locatingKeys.contains(key) else { continue }
             environment[key] = String(entry[entry.index(after: equals)...])
         }
-        return AgentProcess(pid: pid, executable: executable, arguments: arguments, environment: environment)
+        return AgentProcess(
+            pid: pid,
+            executable: executable,
+            arguments: arguments,
+            environment: environment,
+            startedAt: startTime(of: pid)
+        )
     }
 }

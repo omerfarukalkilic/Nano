@@ -36,9 +36,15 @@ final class TerminalPaneJumpTests: XCTestCase {
 
     func testTmuxChecksThePaneThenSelectsIt() {
         let arguments = TmuxSessionJump.focusArguments(for: .init(socketPath: socket, paneID: "%7"))
-        XCTAssertEqual(arguments.check, ["-S", socket, "display-message", "-p", "-t", "%7", "#{pane_id}"])
+        XCTAssertEqual(arguments.check, ["-S", socket, "display-message", "-p", "-t", "%7", "#{session_attached}"])
         XCTAssertEqual(arguments.steps, [
             ["-S", socket, "switch-client", "-t", "%7"],
+            ["-S", socket, "select-window", "-t", "%7"],
+            ["-S", socket, "select-pane", "-t", "%7"],
+        ])
+        // A terminal already shows the session: no other client is taken over.
+        let attached = TmuxSessionJump.focusArguments(for: .init(socketPath: socket, paneID: "%7"), sessionAttached: true)
+        XCTAssertEqual(attached.steps, [
             ["-S", socket, "select-window", "-t", "%7"],
             ["-S", socket, "select-pane", "-t", "%7"],
         ])

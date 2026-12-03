@@ -35,17 +35,23 @@ enum TmuxSessionJump {
             .map { URL(fileURLWithPath: $0) }
     }
 
-    /// Checks the pane still exists, then brings it forward: the client
-    /// switches to its session, the session to its window, the window to the
-    /// pane. A client that is not attached makes `switch-client` fail, which
-    /// does not matter; the selection is what the next attach shows.
-    static func focusArguments(for location: Location) -> (check: [String], steps: [[String]]) {
+    /// Checks the pane still exists and whether a terminal already shows its
+    /// session, then brings it forward: the session to its window, the window
+    /// to the pane. Only when no client shows the session does one switch to
+    /// it; otherwise `switch-client` would take over whichever client tmux
+    /// picks, possibly a window showing another session. With no client at
+    /// all it fails, which does not matter: the selection is what the next
+    /// attach shows.
+    static func focusArguments(
+        for location: Location,
+        sessionAttached: Bool = false
+    ) -> (check: [String], steps: [[String]]) {
         let server = ["-S", location.socketPath]
         let pane = location.paneID
+        let switchClient = sessionAttached ? [] : [server + ["switch-client", "-t", pane]]
         return (
-            server + ["display-message", "-p", "-t", pane, "#{pane_id}"],
-            [
-                server + ["switch-client", "-t", pane],
+            server + ["display-message", "-p", "-t", pane, "#{session_attached}"],
+            switchClient + [
                 server + ["select-window", "-t", pane],
                 server + ["select-pane", "-t", pane],
             ]
@@ -61,8 +67,11 @@ enum TmuxSessionJump {
     static func focus(_ session: AgentSession) async -> Bool {
         guard let location = session.tmuxLocation, let cli = cliURL() else { return false }
         let selected = await Task.detached(priority: .userInitiated) { () -> Bool in
-            let arguments = focusArguments(for: location)
-            guard CmuxSessionJump.run(cli, arguments.check) != nil else { return false }
+            guard let output = CmuxSessionJump.run(cli, focusArguments(for: location).check)
+            else { return false }
+            let clients = Int(String(decoding: output, as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+            let arguments = focusArguments(for: location, sessionAttached: clients > 0)
             var paneSelected = false
             for (index, step) in arguments.steps.enumerated() {
                 let ok = CmuxSessionJump.run(cli, step) != nil
@@ -77,15 +86,15 @@ enum TmuxSessionJump {
 
     /// The terminal the tmux client runs in. The hook's host is the app that
     /// started the tmux server, which is the right one in the usual case;
-    /// otherwise any running terminal is better than none.
+    /// otherwise the running terminal whose window is in front.
     @MainActor
     private static func activateHost(of session: AgentSession) {
         let running = NSWorkspace.shared.runningApplications
         let host = session.hostBundleID.flatMap { id in
             running.first { $0.bundleIdentifier?.lowercased() == id.lowercased() }
-        } ?? AgentSessionJump.terminalBundleIDs.lazy.compactMap { id in
+        } ?? AgentSessionJump.runningTerminal(for: session).flatMap { id in
             running.first { $0.bundleIdentifier == id }
-        }.first
+        }
         host?.activate(options: [.activateAllWindows])
     }
 
