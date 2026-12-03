@@ -684,10 +684,29 @@ final class IslandPanelController {
                 reposition()
                 panel.orderFrontRegardless()
             }
-        } else if panel.isVisible, Date() >= hideNotBefore {
-            NanoDiag.log("visibility: hiding island fullScreen=\(isCoveredByFullScreen)")
-            setPointerInside(false)
-            panel.orderOut(nil)
+            // Shown for the pointer alone, it stays tucked until it opens.
+            if !viewModel.tucksWhenIdle {
+                viewModel.setTucked(false)
+            }
+        } else {
+            // Auto-hide folds the island into the notch and takes the window
+            // away once the fold has played. Already gone (at launch, or after
+            // full screen), it tucks without animating, so it comes back tucked.
+            if !isCoveredByFullScreen, !viewModel.isTucked {
+                if panel.isVisible {
+                    viewModel.setTucked(true)
+                    hideNotBefore = max(hideNotBefore, Date().addingTimeInterval(0.4))
+                } else {
+                    var instant = Transaction()
+                    instant.disablesAnimations = true
+                    withTransaction(instant) { viewModel.setTucked(true) }
+                }
+            }
+            if panel.isVisible, Date() >= hideNotBefore {
+                NanoDiag.log("visibility: hiding island fullScreen=\(isCoveredByFullScreen)")
+                setPointerInside(false)
+                panel.orderOut(nil)
+            }
         }
     }
 
@@ -1000,7 +1019,7 @@ final class IslandPanelController {
     }
 
     private var islandScreenRect: NSRect {
-        let size = viewModel.preferredSize
+        let size = viewModel.hoverSize
         let frame = panel.frame
         return NSRect(
             x: (frame.midX - size.width / 2).rounded(),

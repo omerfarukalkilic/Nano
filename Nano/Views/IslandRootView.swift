@@ -162,14 +162,25 @@ struct IslandRootView: View {
             radius: viewModel.phase.isExpanded ? 16 : 9,
             y: viewModel.phase.isExpanded ? 8 : 4
         )
+        // Tucked behind the notch, the outline and shadow would still show.
+        // The fade runs on its own short curve: solid as soon as it leaves
+        // the notch, gone just before it gets back.
+        .animation(viewModel.isTucked ? .easeIn(duration: 0.3) : .easeOut(duration: 0.12)) {
+            $0.opacity(viewModel.isTucked ? 0 : 1)
+        }
         .contentShape(islandShape)
         .onExitCommand { viewModel.collapseIncludingPinned() }
         // Order matters: the modifier nearer the frame wins. Opening and
         // closing change the size too, so the phase spring must sit nearer,
         // or every open and close ran on the resize spring. A size change on
         // its own (a module swap, a collapsing section) leaves the phase
-        // unchanged and falls through to the resize spring.
+        // unchanged and falls through to the resize spring. Tucking on its
+        // own moves like a close or an open, so it sits between the two.
         .animation(islandPhaseMotion, value: viewModel.phase)
+        .animation(
+            NanoMotion.islandSpring(dropping: !viewModel.isTucked, reduceMotion: reduceMotion),
+            value: viewModel.isTucked
+        )
         .animation(NanoMotion.islandResize(reduceMotion: reduceMotion), value: islandSize)
         .accessibilityElement(children: viewModel.phase.isExpanded || exposesCompactCueFocus ? .contain : .combine)
         .accessibilityLabel(

@@ -1116,6 +1116,46 @@ final class IslandStateTests: XCTestCase {
     }
 
     @MainActor
+    func testAutoHiddenIslandOpensStraightOutOfTheNotch() async {
+        let suiteName = "NanoTests.autoHideTuck.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = NanoSettings(defaults: defaults)
+        settings.autoHide = true
+        settings.placement = .attached
+        let viewModel = IslandViewModel(settings: settings)
+        viewModel.notchWidth = 185
+        viewModel.notchHeight = 38
+        XCTAssertTrue(viewModel.tucksWhenIdle)
+
+        let compact = viewModel.preferredSize
+        viewModel.setTucked(true)
+        XCTAssertEqual(viewModel.preferredSize, CGSize(width: 185, height: 38), "Hidden behind the notch")
+        XCTAssertEqual(viewModel.hoverSize, compact, "Hovering still finds it where the island sits")
+
+        viewModel.pointerEntered()
+        try? await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(viewModel.phase, .hoverDashboard)
+        XCTAssertFalse(viewModel.isTucked, "Opening goes straight from the notch to the dashboard")
+
+        viewModel.setTucked(true)
+        XCTAssertFalse(viewModel.isTucked, "Only the closed island tucks")
+
+        viewModel.pointerExited()
+        try? await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(viewModel.phase, .idleCompact)
+        XCTAssertFalse(viewModel.isTucked, "Closing leaves tucking to the panel, which waits for the pointer to leave")
+
+        settings.clickToOpen = true
+        XCTAssertFalse(viewModel.tucksWhenIdle, "Click-to-open needs the compact island to click")
+
+        viewModel.notchWidth = 0
+        viewModel.setTucked(true)
+        XCTAssertEqual(viewModel.preferredSize.height, viewModel.idleIslandSize.height)
+        XCTAssertLessThan(viewModel.preferredSize.width, viewModel.idleIslandSize.width)
+    }
+
+    @MainActor
     func testBriefPointerPassDoesNotOpenTheIsland() async {
         let suiteName = "NanoTests.briefHover.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

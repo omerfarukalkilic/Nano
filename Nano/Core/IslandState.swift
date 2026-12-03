@@ -47,6 +47,12 @@ final class IslandViewModel: ObservableObject {
                     self?.notificationCenter.resumeQueue()
                 }
             }
+            // Untucking in the same change as the phase lets one spring run
+            // from the notch to whatever opens. The panel tucks on close,
+            // once the pointer is off the island.
+            if phase != .idleCompact {
+                isTucked = false
+            }
             guard phase.isExpanded != oldValue.isExpanded else { return }
             syncVolumeMonitoring()
             sessionStore.isObserved = phase.isExpanded
@@ -72,6 +78,10 @@ final class IslandViewModel: ObservableObject {
     private var hoverGraceUntil = Date.distantPast
     @Published private(set) var agentTokenBreakdownHeight: CGFloat = 0
     @Published private(set) var isPinned = false
+    /// Auto-hidden: the closed island draws invisibly behind the notch, so
+    /// hovering opens the dashboard out of the notch instead of first
+    /// snapping the compact island on screen.
+    @Published private(set) var isTucked = false
     @Published var notchWidth: CGFloat = 0
     @Published var notchHeight: CGFloat = 0
 
@@ -467,6 +477,7 @@ final class IslandViewModel: ObservableObject {
         }
 
         guard phase.isExpanded else {
+            if isTucked { return tuckedSize }
             if restsAtNotch, phase == .idleCompact {
                 return Self.notchRestingSize(
                     notchWidth: notchWidth,
@@ -475,11 +486,7 @@ final class IslandViewModel: ObservableObject {
                     working: restingWorkProvider != nil
                 )
             }
-            // Mini never widens by itself, not even to name a new song.
-            if showsMiniIsland { return idleIslandSize }
-            let idle = idleIslandSize
-            let peek: CGFloat = mediaPeek == nil ? 0 : Self.mediaPeekWidth
-            return CGSize(width: idle.width + peek, height: idle.height)
+            return compactSize
         }
         let baseSize: CGSize
         guard let activeModule = displayedModule else {
@@ -747,6 +754,42 @@ final class IslandViewModel: ObservableObject {
     }
 
     static let workingMargin: CGFloat = 3
+
+    /// The closed island as drawn when it isn't tucked.
+    var compactSize: CGSize {
+        // Mini never widens by itself, not even to name a new song.
+        if showsMiniIsland { return idleIslandSize }
+        let idle = idleIslandSize
+        let peek: CGFloat = mediaPeek == nil ? 0 : Self.mediaPeekWidth
+        return CGSize(width: idle.width + peek, height: idle.height)
+    }
+
+    /// The notch's own footprint, or a narrower sliver of the closed island
+    /// on a display without one. The view fades it out either way.
+    var tuckedSize: CGSize {
+        guard notchWidth > 0 else {
+            let idle = idleIslandSize
+            return CGSize(width: (idle.width * 0.6).rounded(), height: idle.height)
+        }
+        return CGSize(width: notchWidth, height: max(notchHeight, 1))
+    }
+
+    /// Where the pointer counts as on the closed island. Tucked, that stays
+    /// the compact island's footprint, so the reveal spot doesn't shrink.
+    var hoverSize: CGSize {
+        isTucked ? compactSize : preferredSize
+    }
+
+    /// Auto-hide would hide the closed island when the pointer isn't on it.
+    /// Click-to-open keeps the compact island to click on when it reappears.
+    var tucksWhenIdle: Bool {
+        settings.autoHide && !settings.clickToOpen && onboardingIsland == nil && !compactShowsActivity
+    }
+
+    func setTucked(_ tucked: Bool) {
+        guard isTucked != tucked, phase == .idleCompact || !tucked else { return }
+        isTucked = tucked
+    }
 
     /// Whether the closed island shows something live: a dictation, a timer,
     /// working agents, an agent waiting for an answer, or music. Auto-hide
