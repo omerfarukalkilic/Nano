@@ -134,4 +134,25 @@ final class AgentProcessProbeTests: XCTestCase {
         XCTAssertEqual(AgentProcessProbe.choose([a, b], sessionID: "s-2")?.pid, 2, "the one naming the session wins")
         XCTAssertNil(AgentProcessProbe.choose([], sessionID: "x"))
     }
+
+    func testALoneProcessStartedAfterTheSessionIsANewerSession() {
+        let began = Date(timeIntervalSince1970: 1_000_000)
+        let older = AgentProcessProbe.AgentProcess(
+            pid: 1, executable: "claude", arguments: ["claude"], environment: [:],
+            startedAt: began.addingTimeInterval(-5)
+        )
+        let newer = AgentProcessProbe.AgentProcess(
+            pid: 2, executable: "claude", arguments: ["claude"], environment: [:],
+            startedAt: began.addingTimeInterval(600)
+        )
+        XCTAssertEqual(AgentProcessProbe.choose([older], sessionID: "x", sessionStartedAt: began)?.pid, 1)
+        XCTAssertNil(AgentProcessProbe.choose([newer], sessionID: "x", sessionStartedAt: began),
+                     "a process started after the session ended up in its folder")
+        let resumed = AgentProcessProbe.AgentProcess(
+            pid: 3, executable: "claude", arguments: ["claude", "--resume", "x"], environment: [:],
+            startedAt: began.addingTimeInterval(600)
+        )
+        XCTAssertEqual(AgentProcessProbe.choose([resumed], sessionID: "x", sessionStartedAt: began)?.pid, 3,
+                       "a resumed session names itself")
+    }
 }

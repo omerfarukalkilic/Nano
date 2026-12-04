@@ -147,7 +147,43 @@ final class NanoOnboardingTests: XCTestCase {
     }
 
     func testUpdateSummarySkipsHeadingsAndListMarkers() {
-        XCTAssertEqual(NanoUpdate.preview.summary, "Faster tray and a quieter Mixer")
+        XCTAssertEqual(NanoUpdate.preview.summary, "Nano 1.0.1 makes the tray faster and the Mixer quieter.")
+    }
+
+    func testChangelogGroupsBulletsUnderTheirHeadings() {
+        XCTAssertEqual(NanoUpdate.preview.changelog, [
+            .init(heading: "New", items: ["Faster tray", "A quieter Mixer", "Search Quill history"]),
+            .init(heading: "Changed", items: [
+                "The island opens straight out of the notch",
+                "Esc closes every card",
+                "Long questions show in full on their card",
+            ]),
+        ])
+        XCTAssertEqual(NanoUpdate.preview.changelog.map(\.title), ["New features", "Changes and fixes"])
+    }
+
+    func testChangelogStopsAtInstallAndKeepsLeadingDots() {
+        let update = NanoUpdate(
+            version: "1.0.2",
+            downloadURL: NanoUpdate.preview.downloadURL,
+            pageURL: NanoUpdate.preview.pageURL,
+            notes: "A quick fix.\n\n### Fixed\n- .gitignore files are respected.\n\n### Installing\n\n- Drag Nano into Applications."
+        )
+        XCTAssertEqual(update.changelog, [.init(heading: "Fixed", items: [".gitignore files are respected"])])
+        XCTAssertEqual(update.changelog.first?.title, "Bug fixes")
+        XCTAssertEqual(update.summary, "A quick fix.")
+    }
+
+    func testUpdateCardSharesItsBulletBudgetAcrossSections() {
+        let many = Array(repeating: "Item", count: 5)
+        let sections: [NanoUpdate.ChangelogSection] = [
+            .init(heading: "New", items: many), .init(heading: "Changed", items: many), .init(heading: "Fixed", items: many),
+        ]
+        XCTAssertEqual(UpdateCardLayout.shown(sections).map(\.items.count), [2, 2, 2])
+        XCTAssertEqual(UpdateCardLayout.shown([sections[0]]).map(\.items.count), [5])
+        XCTAssertEqual(UpdateCardLayout.shown(Array(sections.prefix(2))).map(\.items.count), [3, 3])
+        let short: [NanoUpdate.ChangelogSection] = [.init(heading: "New", items: ["Item"])] + sections.dropFirst()
+        XCTAssertEqual(UpdateCardLayout.shown(short).map(\.items.count), [1, 3, 2], "a short section's leftover goes to the others")
     }
 }
 

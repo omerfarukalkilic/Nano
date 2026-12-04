@@ -561,7 +561,6 @@ struct AgentConversationTurn: Equatable, Sendable {
         turns[turns.count - 1].tools[kind, default: 0] += 1
     }
 
-    /// Parsers collect raw text; only the turns that are kept get cleaned.
     /// The newest reply as lines, for reading in full on the session.
     static let readableReplyLimit = 4000
     static let fullReplyLimit = 8000
@@ -570,6 +569,7 @@ struct AgentConversationTurn: Equatable, Sendable {
         raw.flatMap { AgentSessionPromptSummary.agentExcerpt($0, limit: readableReplyLimit, separator: "\n") }
     }
 
+    /// Parsers collect raw text; only the turns that are kept get cleaned.
     static func finalized(_ turns: [AgentConversationTurn]) -> [AgentConversationTurn] {
         let kept = turns.suffix(limit)
         return kept.enumerated().compactMap { index, turn in
@@ -2683,6 +2683,55 @@ enum AgentCodexThreadModels {
             if !model.isEmpty { models[String(cString: idText)] = model }
         }
         return models
+    }
+}
+
+/// Codex Goal mode (`/goal`) ends each turn as usual and then starts the next
+/// one itself until the goal is no longer active. Each of those turns sends
+/// `Stop` and writes `task_complete`, so neither means the run is done while
+/// the thread's goal is still active.
+enum AgentCodexGoals {
+    static func isActive(threadID: String, databaseURL: URL? = nil) -> Bool {
+        guard let databaseURL = databaseURL ?? defaultDatabaseURL() else { return false }
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(
+            databaseURL.path,
+            &db,
+            SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX,
+            nil
+        ) == SQLITE_OK, let db else { return false }
+        defer { sqlite3_close(db) }
+        sqlite3_busy_timeout(db, 100)
+
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(
+            db,
+            "SELECT 1 FROM thread_goals WHERE thread_id = ? AND status = 'active' LIMIT 1",
+            -1,
+            &statement,
+            nil
+        ) == SQLITE_OK, let statement else { return false }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, threadID, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        return sqlite3_step(statement) == SQLITE_ROW
+    }
+
+    /// `goals_<n>.sqlite` in CODEX_HOME; the newest schema number wins.
+    static func defaultDatabaseURL() -> URL? {
+        let base = ProcessInfo.processInfo.environment["CODEX_HOME"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent(".codex", isDirectory: true)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
+        let newest = names
+            .compactMap { name -> (Int, String)? in
+                guard name.hasPrefix("goals_"), name.hasSuffix(".sqlite"),
+                      let version = Int(name.dropFirst(6).dropLast(7))
+                else { return nil }
+                return (version, name)
+            }
+            .max { $0.0 < $1.0 }
+        return newest.map { base.appendingPathComponent($0.1) }
     }
 }
 
@@ -5458,6 +5507,10 @@ enum AgentSessionParsers {
             AgentFileChange.merging(changes, into: &session.changedFiles)
         }
         session.conversation = AgentConversationTurn.finalized(turns)
+        if candidate.provider == .codex, session.finishedAt != nil,
+           AgentCodexGoals.isActive(threadID: AgentSessionJump.embeddedUUID(in: session.id) ?? session.id) {
+            session.finishedAt = nil
+        }
 
         // Claude clients rewrite untimestamped sidecar records (`last-prompt`,
         // `custom-title`) into old transcripts, which bumps the file's mtime

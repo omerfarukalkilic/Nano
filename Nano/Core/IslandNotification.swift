@@ -733,7 +733,9 @@ struct IslandNotification: Identifiable, Equatable, Sendable {
             return CGSize(width: 560, height: 132)
         case .usage:
             return CGSize(width: 520, height: 86)
-        case .update, .quillSuggestion:
+        case let .update(update):
+            return CGSize(width: 560, height: UpdateCardLayout.height(for: update))
+        case .quillSuggestion:
             return CGSize(width: 560, height: 116)
         }
     }
@@ -751,8 +753,10 @@ struct IslandNotification: Identifiable, Equatable, Sendable {
 
     /// Left-aligned cards read across the housing, so they sit under it.
     var dropsBelowNotch: Bool {
-        if case .system = payload { return true }
-        return false
+        switch payload {
+        case .system, .update: true
+        default: false
+        }
     }
 
     static func preview(for source: IslandNotificationSource) -> Self {

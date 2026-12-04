@@ -58,6 +58,24 @@ final class VoiceDictationHistoryStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path), "an empty history leaves no file")
     }
 
+    func testSearchFindsOlderRetainedTranscriptsInFinalAndRawText() {
+        let clock = Clock()
+        let store = VoiceDictationHistoryStore(fileURL: fileURL, now: { clock.now })
+        store.record("过期的退款记录", engine: .whisperTurbo)
+        clock.now += 60 * 60
+        store.record("请确认退款到账", engine: .whisperTurbo)
+        for index in 1...21 {
+            store.record("Unrelated transcript \(index)", engine: .whisperTurbo)
+        }
+        store.record("Follow up", engine: .whisperTurbo, raw: "follow up on the REFUND")
+        clock.now += VoiceDictationHistoryStore.retention - 60 * 60
+
+        XCTAssertEqual(store.entries(matching: " 退款\n").map(\.text), ["请确认退款到账"])
+        XCTAssertEqual(store.entries(matching: "refund").map(\.text), ["Follow up"])
+        XCTAssertEqual(store.entries(matching: " \n").count, 23)
+        XCTAssertTrue(store.entries(matching: "missing").isEmpty)
+    }
+
     func testExpiredEntriesArePurgedWhenTheStoreLoads() {
         let clock = Clock()
         let writer = VoiceDictationHistoryStore(fileURL: fileURL, now: { clock.now })

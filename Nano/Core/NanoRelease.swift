@@ -40,6 +40,9 @@ enum NanoLinks {
     static let tip = URL(string: "https://ko-fi.com/valenxi")!
     static let sourceCode = URL(string: "https://github.com/\(upstreamRepository)")!
     static let otherProjects = URL(string: "https://github.com/valenxi0?tab=repositories")!
+    /// The fork's releases, which the update checker also reads. The
+    /// original's changelog would list the original's versions.
+    static let changelog = URL(string: "https://github.com/\(repository)/releases")!
 
     /// What the update checker reads: the newest published release, skipping
     /// drafts and prereleases. See `NanoUpdateChecker.Feed`.
@@ -106,6 +109,8 @@ struct NanoUpdate: Equatable, Codable, Sendable {
     let downloadURL: URL
     let pageURL: URL
     let notes: String?
+    /// The DMG's size in bytes, from the release asset.
+    var downloadSize: Int64? = nil
 
     /// The first line of the release notes that says something: headings and
     /// list markers are skipped, so "## What's new\n- Faster tray" gives
@@ -117,11 +122,87 @@ struct NanoUpdate: Equatable, Codable, Sendable {
             .map { String($0.drop { "-*• ".contains($0) }) }
     }
 
+    /// One heading of the release notes and its bullets, shortened.
+    struct ChangelogSection: Equatable, Sendable {
+        let heading: String
+        let items: [String]
+
+        /// "### New" reads as "New features" on the update card.
+        var title: String {
+            switch heading.lowercased() {
+            case "new": "New features"
+            case "changed": "Changes and fixes"
+            case "fixed", "fixes", "bug fixes": "Bug fixes"
+            default: heading
+            }
+        }
+    }
+
+    /// The changelog's short version, section by section: each bullet's bold
+    /// title, else its first sentence. Reads the layout RELEASE_PROCESS.md
+    /// asks for and stops at the "Install" heading.
+    var changelog: [ChangelogSection] {
+        guard let notes else { return [] }
+        var sections: [ChangelogSection] = []
+        var heading: String?
+        var items: [String] = []
+        func close() {
+            if let heading, !items.isEmpty { sections.append(ChangelogSection(heading: heading, items: items)) }
+            items = []
+        }
+        for raw in notes.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("#") {
+                close()
+                let title = line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces)
+                if title.lowercased().hasPrefix("install") { break }
+                heading = title
+                continue
+            }
+            guard heading != nil, line.hasPrefix("- ") || line.hasPrefix("* ") else { continue }
+            let item = line.dropFirst(2).trimmingCharacters(in: .whitespaces)
+            let text: Substring
+            if item.hasPrefix("**"), let end = item.dropFirst(2).range(of: "**") {
+                text = item[item.index(item.startIndex, offsetBy: 2)..<end.lowerBound]
+            } else if let stop = item.range(of: ". ") {
+                text = item[..<stop.lowerBound]
+            } else {
+                text = item[...]
+            }
+            let plain = (try? AttributedString(
+                markdown: String(text),
+                options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+            )).map { String($0.characters) } ?? String(text)
+            var highlight = plain.trimmingCharacters(in: .whitespaces)
+            while highlight.hasSuffix(".") { highlight.removeLast() }
+            if !highlight.isEmpty { items.append(highlight) }
+        }
+        close()
+        return sections
+    }
+
     static let preview = NanoUpdate(
         version: "1.0.1",
         downloadURL: URL(string: "https://github.com/valenxi0/Nano/releases/download/v1.0.1/Nano-1.0.1.dmg")!,
         pageURL: URL(string: "https://github.com/valenxi0/Nano/releases/tag/v1.0.1")!,
-        notes: "## What's new\n- Faster tray and a quieter Mixer"
+        notes: """
+        Nano 1.0.1 makes the tray faster and the Mixer quieter.
+
+        ### New
+        - **Faster tray.** Files appear the moment you drop them.
+        - **A quieter Mixer.** Per-app volume remembers where you left it.
+        - **Search Quill history.** Find any transcript from the last day.
+
+        ### Changed
+        - The island opens straight out of the notch. It no longer fades in.
+        - `Esc` closes every card.
+        - Long questions show in full on their card.
+
+        ### Install
+
+        Download `Nano-1.0.1.dmg`, open it, and drag Nano into Applications.
+        """,
+        downloadSize: 12_400_000
     )
 }
 
@@ -262,9 +343,8 @@ final class NanoUpdateChecker: ObservableObject {
         }
     }
 
-    func openNotes() {
-        guard let update = available, Self.isSecure(update.pageURL) else { return }
-        NSWorkspace.shared.open(update.pageURL)
+    func openChangelog() {
+        NSWorkspace.shared.open(NanoLinks.changelog)
     }
 
     /// The feed is only trusted to send the browser to an https address.
@@ -317,9 +397,10 @@ final class NanoUpdateChecker: ObservableObject {
         struct Asset: Decodable {
             let name: String
             let browserDownloadURL: URL
+            let size: Int64?
 
             enum CodingKeys: String, CodingKey {
-                case name
+                case name, size
                 case browserDownloadURL = "browser_download_url"
             }
         }
@@ -337,9 +418,9 @@ final class NanoUpdateChecker: ObservableObject {
         }
 
         /// A disk image, else a zipped app: the fork ships zips.
-        var dmg: URL? {
-            assets.first { $0.name.lowercased().hasSuffix(".dmg") }?.browserDownloadURL
-                ?? assets.first { $0.name.lowercased().hasSuffix(".zip") }?.browserDownloadURL
+        var dmg: Asset? {
+            assets.first { $0.name.lowercased().hasSuffix(".dmg") }
+                ?? assets.first { $0.name.lowercased().hasSuffix(".zip") }
         }
     }
 
@@ -361,7 +442,7 @@ final class NanoUpdateChecker: ObservableObject {
             if code == 404 { return .success(nil) }
             guard code == 200 else { return .failure(String(localized: "The update server answered \(code)")) }
             let feed = try JSONDecoder().decode(Feed.self, from: data)
-            let download = feed.dmg ?? feed.htmlURL
+            let download = feed.dmg?.browserDownloadURL ?? feed.htmlURL
             guard isSecure(download), isSecure(feed.htmlURL) else {
                 return .failure(String(localized: "The update information couldn't be read"))
             }
@@ -370,7 +451,8 @@ final class NanoUpdateChecker: ObservableObject {
                 version: feed.tagName.drop { $0 == "v" || $0 == "V" }.description,
                 downloadURL: download,
                 pageURL: feed.htmlURL,
-                notes: notes?.isEmpty == false ? notes : nil
+                notes: notes?.isEmpty == false ? notes : nil,
+                downloadSize: feed.dmg?.size
             ))
         } catch is DecodingError {
             return .failure(String(localized: "The update information couldn't be read"))

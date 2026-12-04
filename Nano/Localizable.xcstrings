@@ -1251,6 +1251,16 @@
         }
       }
     },
+    "%lld more in the full changelog": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tam değişiklik listesinde %lld madde daha"
+          }
+        }
+      }
+    },
     "%lld more steps": {
       "localizations": {
         "tr": {
@@ -4900,6 +4910,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tepsiyi temizle"
+          }
+        }
+      }
+    },
+    "Clear transcript search": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transkript aramasını temizle"
           }
         }
       }
@@ -11386,6 +11406,16 @@
         }
       }
     },
+    "No matching transcripts": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eşleşen transkript yok"
+          }
+        }
+      }
+    },
     "No microphone": {
       "localizations": {
         "tr": {
@@ -14106,6 +14136,16 @@
         }
       }
     },
+    "Read more": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devamını oku"
+          }
+        }
+      }
+    },
     "Read remaining quota from %@": {
       "localizations": {
         "tr": {
@@ -14502,6 +14542,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yanıtlanmamış istekleri hatırlat"
+          }
+        }
+      }
+    },
+    "Remind me later": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonra hatırlat"
           }
         }
       }
@@ -15496,6 +15546,16 @@
         }
       }
     },
+    "Search transcripts": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transkriptlerde ara"
+          }
+        }
+      }
+    },
     "Searched": {
       "localizations": {
         "tr": {
@@ -16292,6 +16352,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir agent bittiğinde, onay istediğinde, soru sorduğunda veya seni beklediğinde göster."
+          }
+        }
+      }
+    },
+    "Showing %lld of %lld kept": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saklanan %2$lld kayıttan %1$lld tanesi gösteriliyor"
+          }
+        }
+      }
+    },
+    "Showing %lld of %lld matches": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld eşleşmeden %1$lld tanesi gösteriliyor"
           }
         }
       }
@@ -20838,6 +20918,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kendi uygulaman ya da görev tutan herhangi bir uygulama. Kurulum rehberini geliştiricisine ya da kodlama agent'ına verip buradan bağla."
+          }
+        }
+      }
+    },
+    "Your settings and permissions carry over.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayarların ve izinlerin aynen kalır."
           }
         }
       }

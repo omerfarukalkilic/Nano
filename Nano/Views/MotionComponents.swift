@@ -1371,6 +1371,100 @@ extension ButtonStyle where Self == NanoPressStyle {
     static var nanoPress: NanoPressStyle { NanoPressStyle() }
 }
 
+/// Nano's pill buttons, from the Wonder button set: a brushed gradient for
+/// the primary action, a sheen for secondary, an outline for quiet, bare
+/// text for ghost, and two reds. Follows the color scheme, so the island (always dark) sets
+/// `.environment(\.colorScheme, .dark)` around them.
+struct NanoButtonStyle: ButtonStyle {
+    enum Role { case primary, secondary, quiet, ghost, softDanger, danger }
+
+    let role: Role
+
+    func makeBody(configuration: Configuration) -> some View {
+        Pill(configuration: configuration, role: role)
+    }
+
+    private struct Pill: View {
+        let configuration: Configuration
+        let role: Role
+        @Environment(\.colorScheme) private var scheme
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @State private var hovering = false
+
+        var body: some View {
+            let pressed = configuration.isPressed
+            let look = Look(role: role, dark: scheme == .dark)
+            configuration.label
+                .font(.system(size: 13, weight: .medium))
+                .lineLimit(1)
+                .foregroundStyle(look.text)
+                .padding(.horizontal, 11)
+                .frame(height: 28)
+                .background(look.fill, in: Capsule())
+                .background(hovering ? look.hover : .clear, in: Capsule())
+                .overlay { Capsule().strokeBorder(look.edge, lineWidth: 1) }
+                .shadow(color: look.shadow, radius: 1.5, y: 2)
+                .contentShape(Capsule())
+                .onHover { hovering = $0 }
+                .scaleEffect(pressed && !reduceMotion ? 0.97 : 1)
+                .opacity(isEnabled ? (pressed ? 0.85 : 1) : 0.4)
+                .animation(
+                    pressed ? .spring(response: 0.18, dampingFraction: 0.8) : .spring(response: 0.28, dampingFraction: 0.72),
+                    value: pressed
+                )
+        }
+    }
+
+    private struct Look {
+        var text: Color
+        var fill: AnyShapeStyle = AnyShapeStyle(Color.clear)
+        var edge: Color = .clear
+        var shadow: Color = .clear
+        var hover: Color = .clear
+
+        init(role: Role, dark: Bool) {
+            func rgb(_ hex: UInt32, _ alpha: Double = 1) -> Color {
+                Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255, opacity: alpha)
+            }
+            func rise(_ bottom: UInt32, _ top: UInt32) -> AnyShapeStyle {
+                AnyShapeStyle(LinearGradient(colors: [rgb(top), rgb(bottom)], startPoint: .top, endPoint: .bottom))
+            }
+            switch (role, dark) {
+            case (.primary, true):
+                text = rgb(0x111111); fill = rise(0xFFFFFF, 0xABABAB)
+                edge = .white.opacity(0.5); shadow = .black.opacity(0.22)
+            case (.primary, false):
+                text = .white; fill = rise(0x121211, 0x5C5B57); shadow = rgb(0x121211, 0.22)
+            case (.secondary, true):
+                text = rgb(0xF3F2EF); fill = rise(0x2A2A28, 0x1D1D1C); edge = .white.opacity(0.1)
+            case (.secondary, false):
+                text = rgb(0x121211); fill = rise(0xF4F3F0, 0xE4E3DF); edge = rgb(0xD5D3CE)
+            case (.quiet, true):
+                text = rgb(0xF3F2EF); edge = .white.opacity(0.14); hover = .white.opacity(0.06)
+            case (.quiet, false):
+                text = rgb(0x121211); edge = rgb(0x121211, 0.16); hover = rgb(0x121211, 0.05)
+            case (.ghost, true):
+                text = .white.opacity(0.6); hover = .white.opacity(0.06)
+            case (.ghost, false):
+                text = rgb(0x5D5B57); hover = rgb(0x121211, 0.05)
+            case (.softDanger, true):
+                text = rgb(0xF4887D); fill = AnyShapeStyle(rgb(0xF07A6E, 0.15))
+            case (.softDanger, false):
+                text = rgb(0xA51C22); fill = AnyShapeStyle(rgb(0xC4242A, 0.12))
+            case (.danger, true):
+                text = rgb(0x121211); fill = rise(0xE86A5E, 0xF4887D)
+            case (.danger, false):
+                text = .white; fill = rise(0xA51C22, 0xD0343A)
+            }
+        }
+    }
+}
+
+extension ButtonStyle where Self == NanoButtonStyle {
+    static func nano(_ role: NanoButtonStyle.Role) -> NanoButtonStyle { NanoButtonStyle(role: role) }
+}
+
 /// Press feedback for a tappable surface that is not a Button, such as a
 /// dashboard widget with controls of its own inside.
 private struct NanoPressable: ViewModifier {

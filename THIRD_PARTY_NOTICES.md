@@ -12,6 +12,7 @@ are kept next to the code they cover.
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) | b10775 (prebuilt `llama.xcframework`) | MIT, © The ggml authors | `Nano/Packages/NanoSpeechRuntimes/Binaries` | [llama.cpp-LICENSE](Nano/Packages/NanoSpeechRuntimes/Licenses/llama.cpp-LICENSE) |
 | [FluidAudio](https://github.com/FluidInference/FluidAudio) | vendored source | Apache-2.0 | `Nano/Packages/FluidAudio` | [LICENSE](Nano/Packages/FluidAudio/LICENSE), plus its own notices in [ThirdPartyLicenses](Nano/Packages/FluidAudio/ThirdPartyLicenses) |
 | [Lucide Animated](https://github.com/pqoqubbw/icons) `atom` icon, drawn from [Lucide](https://lucide.dev) | paths copied into `ConnectedModuleViews.swift` | MIT (Lucide Animated); Lucide itself is ISC | `Nano/Views/ConnectedModuleViews.swift` | [Lucide Animated license](https://github.com/pqoqubbw/icons/blob/main/LICENSE), [Lucide license](https://lucide.dev/license) |
+| [Lucide](https://lucide.dev) `sparkles`, `bug` and `refresh-cw` icons | paths copied into `SettingsHoverIcons.swift` | ISC | `Nano/Views/SettingsHoverIcons.swift` | [Lucide license](https://lucide.dev/license) |
 
 ## Bundled model
 

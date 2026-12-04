@@ -30,6 +30,7 @@ struct IslandNotificationView: View {
                     .animation(notificationRevealAnimation, value: revealed)
             } else if case let .update(update) = notification.payload {
                 UpdateNoticeCard(update: update, viewModel: viewModel)
+                    .padding(.top, notification.dropsBelowNotch ? viewModel.notchContentClearance : 0)
                     .opacity(revealed ? 1 : 0)
                     .animation(notificationRevealAnimation, value: revealed)
             } else if case let .quillSuggestion(correction) = notification.payload {
@@ -894,28 +895,21 @@ private struct AgentNotificationCard: View {
                 previewBox
                     .padding(.top, 8)
             } else if let command = attention.commandPreview {
+                // Six lines fit. A longer command says so, rather than
+                // looking complete while its tail is out of sight.
+                let overflows = AgentApprovalCopy.wrappedLineCount(
+                    command, perLine: IslandAgentAttention.commandCharactersPerLine
+                ) > IslandAgentAttention.commandVisibleLines
                 ScrollView(.vertical) {
                     Text(Self.highlightedCommand(command)).font(.system(size: 11, design: .monospaced))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
+                        .padding(.bottom, overflows ? ScrollForTheRestHint.clearance : 0)
                 }
+                .modifier(ScrollForTheRestHint(shows: overflows, inset: 5))
                 .frame(height: IslandAgentAttention.commandBoxHeight(command))
                 .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                // Six lines fit. A longer command says so, rather than
-                // looking complete while its tail is out of sight.
-                .overlay(alignment: .bottomTrailing) {
-                    if AgentApprovalCopy.wrappedLineCount(command, perLine: IslandAgentAttention.commandCharactersPerLine) > IslandAgentAttention.commandVisibleLines {
-                        Text("Scroll for the rest")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.7))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.black.opacity(0.75), in: Capsule())
-                            .padding(5)
-                            .allowsHitTesting(false)
-                    }
-                }
                 .padding(.top, 8)
             } else if let detail = attention.cardDetail {
                 Text(detail)
@@ -994,17 +988,10 @@ private struct AgentNotificationCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, ScrollForTheRestHint.clearance)
             }
+            .modifier(ScrollForTheRestHint(shows: true, inset: 0))
             .frame(height: CGFloat(attention.headlineMaxLines) * IslandAgentAttention.headlineLineHeight)
-            .overlay(alignment: .bottomTrailing) {
-                Text("Scroll for the rest")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(.black.opacity(0.75), in: Capsule())
-                    .allowsHitTesting(false)
-            }
         } else {
             styled
                 .lineLimit(attention.headlineMaxLines)
@@ -1659,64 +1646,229 @@ private struct AccessoryNotificationIcon: View {
     }
 }
 
+/// Every row of the update card has a fixed height, so the island can size
+/// the card before it draws.
+enum UpdateCardLayout {
+    static let top: CGFloat = 18
+    static let title: CGFloat = 19
+    static let chipGap: CGFloat = 5
+    static let chip: CGFloat = 18
+    static let spacing: CGFloat = 14
+    static let boxPadding: CGFloat = 12
+    static let heading: CGFloat = 15
+    static let headingGap: CGFloat = 6
+    static let item: CGFloat = 20
+    static let summary: CGFloat = 32
+    static let buttons: CGFloat = 28
+    static let bottom: CGFloat = 16
+    /// Bullets shown across all sections before "more in the changelog".
+    static let itemBudget = 6
+
+    /// Deals the budget one bullet per section per round, so every section
+    /// shows its first item and a short section's leftover goes to the others.
+    static func shown(_ sections: [NanoUpdate.ChangelogSection]) -> [NanoUpdate.ChangelogSection] {
+        var counts = Array(repeating: 0, count: sections.count)
+        var left = itemBudget
+        while left > 0, counts.indices.contains(where: { counts[$0] < sections[$0].items.count }) {
+            for index in counts.indices where left > 0 && counts[index] < sections[index].items.count {
+                counts[index] += 1
+                left -= 1
+            }
+        }
+        return zip(sections, counts).compactMap { section, count in
+            count > 0 ? .init(heading: section.heading, items: Array(section.items.prefix(count))) : nil
+        }
+    }
+
+    /// The sections sit side by side, so the tallest one sets the box.
+    static func height(for update: NanoUpdate) -> CGFloat {
+        let sections = shown(update.changelog)
+        let header = title + chipGap + chip
+        let tallest = CGFloat(sections.map(\.items.count).max() ?? 0)
+        let body = sections.isEmpty ? summary : boxPadding * 2 + heading + headingGap + tallest * item
+        return top + header + spacing + body + spacing + buttons + bottom
+    }
+}
+
+/// The app icon beside the title, the versions as chips, the TLDR in
+/// side-by-side columns, and the actions at the bottom right.
 private struct UpdateNoticeCard: View {
     let update: NanoUpdate
     @ObservedObject var viewModel: IslandViewModel
 
-    private var summary: String {
-        let line = update.notes?
-            .split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty && !$0.hasPrefix("#") }
-            .map { String($0.drop { $0 == "-" || $0 == "*" || $0 == " " }) }
-        return line ?? String(localized: "You have \(NanoAppInfo.version). Your settings and permissions carry over.")
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                NanoMark()
-                    .frame(width: 22, height: 22)
-                    .frame(width: 36, height: 36)
-                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Nano \(update.version) is available")
-                        .font(.system(size: 14, weight: .semibold))
-                    Text(summary)
+        let changelog = update.changelog
+        let sections = UpdateCardLayout.shown(changelog)
+        let hidden = changelog.reduce(0) { $0 + $1.items.count } - sections.reduce(0) { $0 + $1.items.count }
+        VStack(alignment: .leading, spacing: UpdateCardLayout.spacing) {
+            header
+            if sections.isEmpty {
+                Text(update.summary ?? String(localized: "Your settings and permissions carry over."))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, minHeight: UpdateCardLayout.summary, maxHeight: UpdateCardLayout.summary, alignment: .topLeading)
+            } else {
+                changes(sections)
+            }
+            HStack(spacing: 6) {
+                if hidden > 0 {
+                    Text("\(hidden) more in the full changelog")
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.white.opacity(0.6))
-                        .lineLimit(2)
+                        .foregroundStyle(.white.opacity(0.4))
                 }
                 Spacer(minLength: 0)
-            }
-            HStack(spacing: 8) {
-                Spacer()
-                noticeButton(String(localized: "Later")) { viewModel.dismissUpdateNotice() }
-                if update.pageURL != update.downloadURL {
-                    noticeButton(String(localized: "What's New")) { viewModel.openUpdateNotes(update) }
+                Button { viewModel.openChangelog() } label: {
+                    HStack(spacing: 4) {
+                        Text("Read more")
+                        Image(systemName: "arrow.right").font(.system(size: 10, weight: .semibold))
+                    }
                 }
-                noticeButton(viewModel.updateChecker.installsInPlace ? String(localized: "Update") : String(localized: "Download"),
-                             prominent: true) { viewModel.downloadUpdate() }
+                .buttonStyle(.nano(.ghost))
+                Button(viewModel.updateChecker.installsInPlace ? String(localized: "Update") : String(localized: "Download")) { viewModel.downloadUpdate() }
+                    .buttonStyle(.nano(.primary))
                     .keyboardShortcut(.defaultAction)
             }
+            .frame(height: UpdateCardLayout.buttons)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
+        .padding(.horizontal, 18)
+        .padding(.top, UpdateCardLayout.top)
+        .padding(.bottom, UpdateCardLayout.bottom)
+        .overlay(alignment: .topTrailing) { closeButton }
         .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
     }
 
-    private func noticeButton(_ title: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(prominent ? Color.black : Color.white)
-                .padding(.horizontal, 12)
-                .frame(height: 28)
-                .background(prominent ? Color.white : Color.white.opacity(0.12), in: Capsule())
-                .contentShape(Capsule())
+    private var header: some View {
+        HStack(alignment: .top, spacing: 12) {
+            AppIconTile()
+                .frame(width: iconSide, height: iconSide)
+                .padding(.top, capTop)
+            VStack(alignment: .leading, spacing: UpdateCardLayout.chipGap) {
+                Text("Nano \(update.version) is available")
+                    .font(.system(size: 15, weight: .semibold))
+                    .tracking(-0.2)
+                    .frame(height: UpdateCardLayout.title)
+                HStack(spacing: 6) {
+                    chip(NanoAppInfo.version, current: false)
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.4))
+                    chip(update.version, current: true)
+                    if let size = update.downloadSize {
+                        Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.4))
+                            .padding(.leading, 4)
+                    }
+                }
+                .frame(height: UpdateCardLayout.chip)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("You have \(NanoAppInfo.version)")
+            }
+            .lineLimit(1)
+        }
+    }
+
+    /// The tile runs from the top of the title's capitals to the bottom of
+    /// the version chips.
+    private let capTop: CGFloat = 4
+    private var iconSide: CGFloat { UpdateCardLayout.title + UpdateCardLayout.chipGap + UpdateCardLayout.chip - capTop }
+
+    private func chip(_ version: String, current: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        return Text(version)
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .foregroundStyle(.white.opacity(current ? 1 : 0.6))
+            .padding(.horizontal, 6)
+            .frame(height: UpdateCardLayout.chip)
+            .background(.white.opacity(0.06), in: shape)
+            .overlay { shape.strokeBorder(.white.opacity(0.08), lineWidth: 0.5) }
+    }
+
+    private func changes(_ sections: [NanoUpdate.ChangelogSection]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return HStack(alignment: .top, spacing: 0) {
+            ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 6) {
+                        LucideGlyphView(glyph: glyph(for: section), size: 12)
+                        Text(section.title.uppercased())
+                            .font(.system(size: 11, weight: .semibold))
+                            .tracking(0.66)
+                    }
+                    .foregroundStyle(tint(for: section))
+                    .frame(height: UpdateCardLayout.heading)
+                    .padding(.bottom, UpdateCardLayout.headingGap)
+                    ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
+                        Text(item)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .lineLimit(1)
+                            .frame(height: UpdateCardLayout.item)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, UpdateCardLayout.boxPadding)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .overlay(alignment: .leading) {
+                    if index > 0 { Rectangle().fill(.white.opacity(0.08)).frame(width: 0.5) }
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .background(.white.opacity(0.05), in: shape)
+        .overlay { shape.strokeBorder(.white.opacity(0.08), lineWidth: 0.5) }
+    }
+
+    private func glyph(for section: NanoUpdate.ChangelogSection) -> LucideGlyph {
+        switch section.title {
+        case "New features": .sparkles
+        case "Bug fixes": .bug
+        default: .refresh
+        }
+    }
+
+    private func tint(for section: NanoUpdate.ChangelogSection) -> Color {
+        switch section.title {
+        case "New features": Color(red: 0.66, green: 0.71, blue: 1)
+        case "Bug fixes": Color(red: 1, green: 0.6, blue: 0.58)
+        case "Changes and fixes": Color(red: 1, green: 0.77, blue: 0.54)
+        default: .white.opacity(0.6)
+        }
+    }
+
+    private var closeButton: some View {
+        Button { viewModel.dismissUpdateNotice() } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white.opacity(0.6))
+                .frame(width: 24, height: 24)
+                .contentShape(Circle())
         }
         .buttonStyle(.nanoPress)
+        .keyboardShortcut(.cancelAction)
+        .help("Remind me later")
+        .accessibilityLabel("Remind me later")
+        .padding(10)
+    }
+}
+
+/// Nano's app icon without the transparent margin its artwork carries, so
+/// the frame is the tile's visible edge.
+private struct AppIconTile: View {
+    /// The tile fills 787 of DockIcon's 1024 pixels.
+    private let visible: CGFloat = 787.0 / 1024.0
+
+    var body: some View {
+        GeometryReader { proxy in
+            Image("DockIcon")
+                .resizable()
+                .interpolation(.high)
+                .frame(width: proxy.size.width / visible, height: proxy.size.height / visible)
+                .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -1960,5 +2112,52 @@ private struct HoldToConfirmButton: View {
             }
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { action() }
+    }
+}
+
+/// "Scroll for the rest" over a scroll box whose content runs past it. The
+/// content leaves `clearance` below its last line, so scrolled to the end the
+/// hint covers nothing, and on macOS 15 and later the hint goes away there.
+private struct ScrollForTheRestHint: ViewModifier {
+    static let clearance: CGFloat = 20
+    let shows: Bool
+    let inset: CGFloat
+    @State private var atEnd = false
+
+    private var showsHint: Bool { shows && !atEnd }
+
+    func body(content: Content) -> some View {
+        Group {
+            if #available(macOS 15.0, *) {
+                content.onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 2
+                } action: { _, isAtEnd in
+                    atEnd = isAtEnd
+                }
+            } else {
+                content
+            }
+        }
+        // The text runs out under the hint instead of colliding with it.
+        .mask {
+            VStack(spacing: 0) {
+                Rectangle()
+                LinearGradient(colors: [.black, .black.opacity(showsHint ? 0 : 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: Self.clearance)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if showsHint {
+                Text("Scroll for the rest")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .padding(inset)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: atEnd)
     }
 }

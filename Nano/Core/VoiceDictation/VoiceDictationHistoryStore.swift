@@ -56,6 +56,17 @@ final class VoiceDictationHistoryStore: ObservableObject {
         purgeExpired()
     }
 
+    func entries(matching keyword: String) -> [VoiceDictationHistoryEntry] {
+        let query = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        let current = now()
+        return entries.filter { entry in
+            guard !entry.isExpired(at: current, retention: Self.retention) else { return false }
+            return query.isEmpty
+                || entry.text.localizedCaseInsensitiveContains(query)
+                || (entry.raw?.localizedCaseInsensitiveContains(query) ?? false)
+        }
+    }
+
     /// The soonest moment a stored record expires, for scheduling.
     var nextExpiry: Date? {
         entries.map { $0.createdAt.addingTimeInterval(Self.retention) }.min()

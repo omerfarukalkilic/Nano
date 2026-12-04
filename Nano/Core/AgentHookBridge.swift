@@ -173,6 +173,7 @@ final class AgentHookBridge: ObservableObject {
     /// Everything hooks know about a session, which is most of what the island
     /// shows. Agents push this; nothing has to be scanned to learn it.
     private(set) var sessionStates: [String: LiveSessionState] = [:]
+    private var codexGoalWatches: [String: Task<Void, Never>] = [:]
 
     struct LiveSessionState: Equatable, Sendable {
         let sessionID: String
@@ -968,6 +969,10 @@ final class AgentHookBridge: ObservableObject {
                 state.lastUserPrompt = prompt
                 state.turnStartedAt = now
             }
+        case "Stop" where source == "codex" && AgentCodexGoals.isActive(threadID: sessionID):
+            // Goal mode: Codex starts the next turn itself, so the run goes on.
+            state.isWorking = true
+            watchCodexGoal(sessionID: sessionID, stoppedAt: now)
         case "Stop", "StopFailure", "StopCancelled", "SessionEnd", "AfterAgent":
             let wasWorking = state.isWorking
             state.isWorking = false
@@ -1027,6 +1032,36 @@ final class AgentHookBridge: ObservableObject {
         let raw = (event["error"] as? String) ?? (event["error_type"] as? String) ?? ""
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "unknown" : trimmed
+    }
+
+    /// After a goal turn's `Stop`, the next turn's hooks normally arrive soon.
+    /// If none do and the goal is no longer active (completed, paused, out of
+    /// budget), that `Stop` was the end of the run and is announced now. A goal
+    /// left active with nothing happening (Codex quit) goes idle quietly.
+    private func watchCodexGoal(sessionID: String, stoppedAt: Date) {
+        codexGoalWatches[sessionID]?.cancel()
+        codexGoalWatches[sessionID] = Task { [weak self] in
+            var announce = false
+            while Date().timeIntervalSince(stoppedAt) < 30 * 60 {
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled,
+                      self?.sessionStates[sessionID]?.lastEventAt == stoppedAt
+                else { return }
+                let active = await Task.detached { AgentCodexGoals.isActive(threadID: sessionID) }.value
+                if !active {
+                    announce = true
+                    break
+                }
+            }
+            guard let self, var state = sessionStates[sessionID],
+                  state.lastEventAt == stoppedAt else { return }
+            codexGoalWatches[sessionID] = nil
+            state.isWorking = false
+            state.finishedAt = Date()
+            sessionStates[sessionID] = state
+            didSignalActivity?(.turnEnded)
+            if announce { didFinishTurn?(sessionID) }
+        }
     }
 
     // MARK: - Subagent sessions
@@ -2051,6 +2086,14 @@ final class AgentHookBridge: ObservableObject {
     /// entries in a user's config forever.
     nonisolated static let bridgeMarker = "nano-agent-bridge"
 
+    /// Subagent lifecycle events, by name or by the `agent_id` Claude Code
+    /// adds to them.
+    nonisolated static func isSubagentEvent(name: String, event: [String: Any]) -> Bool {
+        if event["agent_id"] != nil { return true }
+        return ["subagentstart", "subagentstop", "subagentend", "subagent_stop", "subagent_end"]
+            .contains(name.lowercased())
+    }
+
     /// Takes Nano back out of every file `installHooks()` writes to.
     ///
     /// Surgical rather than restore-from-backup. These files are shared with
@@ -2060,14 +2103,6 @@ final class AgentHookBridge: ObservableObject {
     /// command names the bridge are dropped, and a file holding nothing of
     /// Nano's is not rewritten at all — not even its mtime moves.
     /// Every agent Nano can hook into.
-    /// Subagent lifecycle events, by name or by the `agent_id` Claude Code
-    /// adds to them.
-    nonisolated static func isSubagentEvent(name: String, event: [String: Any]) -> Bool {
-        if event["agent_id"] != nil { return true }
-        return ["subagentstart", "subagentstop", "subagentend", "subagent_stop", "subagent_end"]
-            .contains(name.lowercased())
-    }
-
     nonisolated static let hookableProviders: [AgentProviderID] = [.claude, .codex, .gemini, .cursor, .kimi, .pi, .grok, .opencode, .devin]
 
     /// Removes Nano's hooks for the given agents, or for all of them.

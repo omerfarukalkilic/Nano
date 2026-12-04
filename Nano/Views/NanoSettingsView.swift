@@ -2477,7 +2477,7 @@ private struct UpdateStatusRow: View {
     var body: some View {
         SettingsRow(verbatim: title, subtitle: subtitle, subtitleIsWarning: isFailure) {
             if checker.available != nil {
-                Button("Notes", action: checker.openNotes)
+                Button("Read more", action: checker.openChangelog)
                     .controlSize(.small)
                 Button(checker.installsInPlace ? LocalizedStringKey("Update") : "Download", action: checker.download)
                     .controlSize(.small)

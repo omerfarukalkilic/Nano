@@ -1116,6 +1116,46 @@ final class IslandStateTests: XCTestCase {
     }
 
     @MainActor
+    func testAutoHiddenIslandOpensStraightOutOfTheNotch() async {
+        let suiteName = "NanoTests.autoHideTuck.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = NanoSettings(defaults: defaults)
+        settings.autoHide = true
+        settings.placement = .attached
+        let viewModel = IslandViewModel(settings: settings)
+        viewModel.notchWidth = 185
+        viewModel.notchHeight = 38
+        XCTAssertTrue(viewModel.tucksWhenIdle)
+
+        let compact = viewModel.preferredSize
+        viewModel.setTucked(true)
+        XCTAssertEqual(viewModel.preferredSize, CGSize(width: 185, height: 38), "Hidden behind the notch")
+        XCTAssertEqual(viewModel.hoverSize, compact, "Hovering still finds it where the island sits")
+
+        viewModel.pointerEntered()
+        try? await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(viewModel.phase, .hoverDashboard)
+        XCTAssertFalse(viewModel.isTucked, "Opening goes straight from the notch to the dashboard")
+
+        viewModel.setTucked(true)
+        XCTAssertFalse(viewModel.isTucked, "Only the closed island tucks")
+
+        viewModel.pointerExited()
+        try? await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(viewModel.phase, .idleCompact)
+        XCTAssertFalse(viewModel.isTucked, "Closing leaves tucking to the panel, which waits for the pointer to leave")
+
+        settings.clickToOpen = true
+        XCTAssertFalse(viewModel.tucksWhenIdle, "Click-to-open needs the compact island to click")
+
+        viewModel.notchWidth = 0
+        viewModel.setTucked(true)
+        XCTAssertEqual(viewModel.preferredSize.height, viewModel.idleIslandSize.height)
+        XCTAssertLessThan(viewModel.preferredSize.width, viewModel.idleIslandSize.width)
+    }
+
+    @MainActor
     func testBriefPointerPassDoesNotOpenTheIsland() async {
         let suiteName = "NanoTests.briefHover.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -1611,12 +1651,13 @@ final class IslandStateTests: XCTestCase {
          "body": "Faster tray\\n", "draft": false, "prerelease": false,
          "assets": [
            {"name": "latest.json", "browser_download_url": "https://github.com/valenxi0/Nano/releases/download/v99.0.0/latest.json"},
-           {"name": "Nano-99.0.0.dmg", "browser_download_url": "https://github.com/valenxi0/Nano/releases/download/v99.0.0/Nano-99.0.0.dmg"}
+           {"name": "Nano-99.0.0.dmg", "size": 12400000, "browser_download_url": "https://github.com/valenxi0/Nano/releases/download/v99.0.0/Nano-99.0.0.dmg"}
          ]}
         """)
         guard case let .available(update) = newer else { return XCTFail("expected an update, got \(newer)") }
         XCTAssertEqual(update.version, "99.0.0")
         XCTAssertEqual(update.downloadURL.lastPathComponent, "Nano-99.0.0.dmg")
+        XCTAssertEqual(update.downloadSize, 12_400_000)
         XCTAssertEqual(update.pageURL.lastPathComponent, "v99.0.0")
         XCTAssertEqual(update.notes, "Faster tray")
         XCTAssertNotNil(checker.lastCheckedAt)
@@ -1661,8 +1702,8 @@ final class IslandStateTests: XCTestCase {
         }
         let zip = #"{"name": "Nano-0.2.7.1.zip", "browser_download_url": "https://github.com/omerfarukalkilic/Nano/releases/download/v0.2.7.1/Nano-0.2.7.1.zip"}"#
         let dmg = #"{"name": "Nano-0.2.7.1.dmg", "browser_download_url": "https://github.com/omerfarukalkilic/Nano/releases/download/v0.2.7.1/Nano-0.2.7.1.dmg"}"#
-        XCTAssertEqual(try feed(zip).dmg?.lastPathComponent, "Nano-0.2.7.1.zip")
-        XCTAssertEqual(try feed(zip + ", " + dmg).dmg?.lastPathComponent, "Nano-0.2.7.1.dmg")
+        XCTAssertEqual(try feed(zip).dmg?.browserDownloadURL.lastPathComponent, "Nano-0.2.7.1.zip")
+        XCTAssertEqual(try feed(zip + ", " + dmg).dmg?.browserDownloadURL.lastPathComponent, "Nano-0.2.7.1.dmg")
     }
 
     @MainActor
@@ -4483,6 +4524,29 @@ final class IslandStateTests: XCTestCase {
             names,
             ["01a01da1-6cec-7df2-ae6d-c6cea4720937": "UI Changes"]
         )
+    }
+
+    func testCodexGoalCountsAsRunningOnlyWhileActive() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NanoCodexGoals-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let database = directory.appendingPathComponent("goals_1.sqlite")
+
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(database.path, &db), SQLITE_OK)
+        let sql = """
+        CREATE TABLE thread_goals (thread_id TEXT PRIMARY KEY NOT NULL, goal_id TEXT NOT NULL,
+            objective TEXT NOT NULL, status TEXT NOT NULL);
+        INSERT INTO thread_goals VALUES ('running', 'g1', 'Ship it', 'active');
+        INSERT INTO thread_goals VALUES ('done', 'g2', 'Ship it', 'complete');
+        """
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(db)
+
+        XCTAssertTrue(AgentCodexGoals.isActive(threadID: "running", databaseURL: database))
+        XCTAssertFalse(AgentCodexGoals.isActive(threadID: "done", databaseURL: database))
+        XCTAssertFalse(AgentCodexGoals.isActive(threadID: "no-goal", databaseURL: database))
     }
 
     func testCodexSubagentTranscriptIsNotExposedAsATopLevelSession() throws {
