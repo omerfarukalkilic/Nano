@@ -914,6 +914,59 @@ private struct FocusCornersIcon: View {
     }
 }
 
+/// Static glyphs from [Lucide](https://lucide.dev) (ISC), drawn like the hover icons.
+enum LucideGlyph {
+    case sparkles
+    case bug
+    case refresh
+
+    fileprivate var paths: [String] {
+        switch self {
+        case .sparkles:
+            [
+                "M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z",
+                "M20 2v4",
+                "M22 4h-4",
+                "M2 20a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
+            ]
+        case .bug:
+            [
+                "M12 20v-9",
+                "M14 7a4 4 0 0 1 4 4v3a6 6 0 0 1-12 0v-3a4 4 0 0 1 4-4z",
+                "M14.12 3.88 16 2",
+                "M21 21a4 4 0 0 0-3.81-4",
+                "M21 5a4 4 0 0 1-3.55 3.97",
+                "M22 13h-4",
+                "M3 21a4 4 0 0 1 3.81-4",
+                "M3 5a4 4 0 0 0 3.55 3.97",
+                "M6 13H2",
+                "m8 2 1.88 1.88",
+                "M9 7.13V6a3 3 0 1 1 6 0v1.13",
+            ]
+        case .refresh:
+            [
+                "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8",
+                "M21 3v5h-5",
+                "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16",
+                "M8 16H3v5",
+            ]
+        }
+    }
+}
+
+struct LucideGlyphView: View {
+    let glyph: LucideGlyph
+    var size: CGFloat = 16
+
+    var body: some View {
+        Image(nsImage: templateSVG(strokes: glyph.paths))
+            .resizable()
+            .renderingMode(.template)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
 private func templateSVG(fill path: String) -> NSImage {
     templateImage(
         """

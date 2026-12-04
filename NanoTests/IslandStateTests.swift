@@ -1651,12 +1651,13 @@ final class IslandStateTests: XCTestCase {
          "body": "Faster tray\\n", "draft": false, "prerelease": false,
          "assets": [
            {"name": "latest.json", "browser_download_url": "https://github.com/valenxi0/Nano/releases/download/v99.0.0/latest.json"},
-           {"name": "Nano-99.0.0.dmg", "browser_download_url": "https://github.com/valenxi0/Nano/releases/download/v99.0.0/Nano-99.0.0.dmg"}
+           {"name": "Nano-99.0.0.dmg", "size": 12400000, "browser_download_url": "https://github.com/valenxi0/Nano/releases/download/v99.0.0/Nano-99.0.0.dmg"}
          ]}
         """)
         guard case let .available(update) = newer else { return XCTFail("expected an update, got \(newer)") }
         XCTAssertEqual(update.version, "99.0.0")
         XCTAssertEqual(update.downloadURL.lastPathComponent, "Nano-99.0.0.dmg")
+        XCTAssertEqual(update.downloadSize, 12_400_000)
         XCTAssertEqual(update.pageURL.lastPathComponent, "v99.0.0")
         XCTAssertEqual(update.notes, "Faster tray")
         XCTAssertNotNil(checker.lastCheckedAt)

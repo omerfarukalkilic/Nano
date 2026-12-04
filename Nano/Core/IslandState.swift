@@ -1022,10 +1022,8 @@ final class IslandViewModel: ObservableObject {
         dismissUpdateNotice()
     }
 
-    func openUpdateNotes(_ update: NanoUpdate) {
-        if NanoUpdateChecker.isSecure(update.pageURL) {
-            NSWorkspace.shared.open(update.pageURL)
-        }
+    func openChangelog() {
+        updateChecker.openChangelog()
         dismissUpdateNotice()
     }
 
