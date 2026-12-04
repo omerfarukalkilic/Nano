@@ -1943,7 +1943,6 @@ private struct QuillSuggestionCard: View {
     }
 }
 
-/// Offer to connect an agent that appeared after setup. Shown once per agent.
 /// A usage window past the threshold, or back after a reset: who, which
 /// window, how much, and when it resets.
 private struct AgentUsageAlertCard: View {
@@ -2008,6 +2007,7 @@ private struct AgentUsageAlertCard: View {
     }
 }
 
+/// Offer to connect an agent that appeared after setup. Shown once per agent.
 private struct AgentSetupCard: View {
     let provider: AgentProviderID
     @ObservedObject var viewModel: IslandViewModel
