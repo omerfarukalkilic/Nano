@@ -1702,8 +1702,8 @@ final class IslandStateTests: XCTestCase {
         }
         let zip = #"{"name": "Nano-0.2.7.1.zip", "browser_download_url": "https://github.com/omerfarukalkilic/Nano/releases/download/v0.2.7.1/Nano-0.2.7.1.zip"}"#
         let dmg = #"{"name": "Nano-0.2.7.1.dmg", "browser_download_url": "https://github.com/omerfarukalkilic/Nano/releases/download/v0.2.7.1/Nano-0.2.7.1.dmg"}"#
-        XCTAssertEqual(try feed(zip).dmg?.lastPathComponent, "Nano-0.2.7.1.zip")
-        XCTAssertEqual(try feed(zip + ", " + dmg).dmg?.lastPathComponent, "Nano-0.2.7.1.dmg")
+        XCTAssertEqual(try feed(zip).dmg?.browserDownloadURL.lastPathComponent, "Nano-0.2.7.1.zip")
+        XCTAssertEqual(try feed(zip + ", " + dmg).dmg?.browserDownloadURL.lastPathComponent, "Nano-0.2.7.1.dmg")
     }
 
     @MainActor
